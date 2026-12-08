@@ -7,6 +7,12 @@ struct ProjectBookmark: Codable, Identifiable, Equatable {
     let url: URL
 }
 
+struct ProjectBookmarkDraft {
+    var title = ""
+    var address = ""
+    var editingID: ProjectBookmark.ID?
+}
+
 @MainActor
 final class ProjectBookmarks: ObservableObject {
     enum ValidationError: Error, Equatable {

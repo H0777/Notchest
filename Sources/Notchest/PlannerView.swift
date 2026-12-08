@@ -6,11 +6,7 @@ struct PlannerView: View {
     @ObservedObject var app: AppModel
     @ObservedObject private var planner: PlannerModel
     @StateObject private var dictation = PlannerDictation()
-    @PlannerViewState private var scope: PlannerScope = .today
-    @PlannerViewState private var title = ""
-    @PlannerViewState private var dueDate: Date?
     @PlannerViewState private var choosingDate = false
-    @PlannerViewState private var editingID: PlannerTask.ID?
     @PlannerViewState private var pendingDelete: PlannerTask?
     @PlannerViewState private var exporting: Set<PlannerTask.ID> = []
     @FocusState private var titleFocused: Bool
@@ -19,6 +15,9 @@ struct PlannerView: View {
     @Environment(\.notchestMotionEnabled) private var motionEnabled
     @Environment(\.colorSchemeContrast) private var contrast
     private var animate: Bool { motionEnabled && !reduceMotion }
+    private var scope: PlannerScope { app.plannerScope }
+    private var dueDate: Date? { app.plannerDraft.dueDate }
+    private var editingID: PlannerTask.ID? { app.plannerDraft.editingID }
 
     init(app: AppModel) {
         self.app = app
@@ -28,7 +27,7 @@ struct PlannerView: View {
     private var calendar: Calendar { .current }
     private var today: Date { calendar.startOfDay(for: app.now) }
     private var tasks: [PlannerTask] { planner.visibleTasks(in: scope, at: app.now, calendar: calendar) }
-    private var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
+    private var canSave: Bool { !app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
     private var canStartFocus: Bool {
         !app.clock.isRunning && app.stopwatchStarted == nil &&
             (app.clock.pausedRemaining <= 0 || app.clock.pausedRemaining >= app.clock.duration)
@@ -107,7 +106,7 @@ struct PlannerView: View {
         HStack(spacing: 3) {
             ForEach(PlannerScope.allCases) { item in
                 let selected = item == scope
-                Button { scope = item } label: {
+                Button { app.plannerScope = item } label: {
                     HStack(spacing: 5) {
                         Image(systemName: scopeIcon(item))
                         Text(scopeTitle(item))
@@ -139,7 +138,7 @@ struct PlannerView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(titleFocused ? NotchestPalette.mint : NotchestPalette.secondary)
                     .accessibilityHidden(true)
-                TextField(editingID == nil ? app.text("أضف مهمة…", "Add a task…") : app.text("عنوان المهمة", "Task title"), text: $title)
+                TextField(editingID == nil ? app.text("أضف مهمة…", "Add a task…") : app.text("عنوان المهمة", "Task title"), text: $app.plannerDraft.title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($titleFocused)
@@ -150,7 +149,7 @@ struct PlannerView: View {
                         dictation.stop()
                     } else {
                         dictation.start(arabic: app.arabic) { spokenTitle in
-                            title = spokenTitle
+                            app.plannerDraft.title = spokenTitle
                             titleFocused = true
                         }
                     }
@@ -183,7 +182,7 @@ struct PlannerView: View {
             if choosingDate {
                 DatePicker(app.text("موعد المهمة", "Due date"), selection: Binding(
                     get: { dueDate ?? today },
-                    set: { dueDate = calendar.startOfDay(for: $0) }
+                    set: { app.plannerDraft.dueDate = calendar.startOfDay(for: $0) }
                 ), displayedComponents: .date)
                 .datePickerStyle(.field)
                 .controlSize(.small)
@@ -201,10 +200,10 @@ struct PlannerView: View {
 
     private var dateMenu: some View {
         Menu {
-            Button(app.text("بلا موعد", "No date")) { dueDate = nil; choosingDate = false }
-            Button(app.text("اليوم", "Today")) { dueDate = today; choosingDate = false }
-            Button(app.text("غدًا", "Tomorrow")) { dueDate = calendar.date(byAdding: .day, value: 1, to: today); choosingDate = false }
-            Button(app.text("اختيار تاريخ…", "Choose date…")) { dueDate = dueDate ?? today; choosingDate = true }
+            Button(app.text("بلا موعد", "No date")) { app.plannerDraft.dueDate = nil; choosingDate = false }
+            Button(app.text("اليوم", "Today")) { app.plannerDraft.dueDate = today; choosingDate = false }
+            Button(app.text("غدًا", "Tomorrow")) { app.plannerDraft.dueDate = calendar.date(byAdding: .day, value: 1, to: today); choosingDate = false }
+            Button(app.text("اختيار تاريخ…", "Choose date…")) { app.plannerDraft.dueDate = dueDate ?? today; choosingDate = true }
         } label: {
             Label(dueDate.map { displayDate($0) } ?? app.text("بلا موعد", "No date"), systemImage: "calendar")
                 .foregroundStyle(dueDate == nil ? NotchestPalette.secondary : NotchestPalette.mint)
@@ -358,15 +357,14 @@ struct PlannerView: View {
     }
 
     private func edit(_ task: PlannerTask) {
-        editingID = task.id
-        title = task.title
-        dueDate = task.dueDate
+        app.plannerDraft = PlannerDraft(title: task.title, dueDate: task.dueDate, editingID: task.id)
         choosingDate = false
         titleFocused = true
     }
 
     private func saveDraft() {
         guard canSave else { return }
+        let title = app.plannerDraft.title
         if let editingID {
             guard planner.update(id: editingID, title: title, dueDate: dueDate) else { return }
             if scope == .completed { resetDraft(); return }
@@ -374,18 +372,17 @@ struct PlannerView: View {
             guard planner.add(title: title, dueDate: dueDate) != nil else { return }
         }
         if let dueDate {
-            scope = calendar.startOfDay(for: dueDate) <= today ? .today : .week
+            app.plannerScope = calendar.startOfDay(for: dueDate) <= today ? .today : .week
         } else {
-            scope = .inbox
+            app.plannerScope = .inbox
         }
         resetDraft()
     }
 
     private func resetDraft() {
         dictation.cancel()
-        title = ""
-        dueDate = nil
+        titleFocused = false
+        app.plannerDraft = PlannerDraft()
         choosingDate = false
-        editingID = nil
     }
 }

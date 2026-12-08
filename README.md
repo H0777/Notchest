@@ -28,6 +28,13 @@ Notchest opens a small island at the top of your display. Start a focus session,
 open a terminal, catch a thought, or check your tools — then collapse it and
 carry on. Aurora colors and native system materials keep it at home on your Mac.
 
+## What's new in 0.8.1
+
+The notch folds when the pointer leaves even if an idle text field still has
+focus. The app gives active typing a short grace period, and you can reopen the
+panel to continue a task or bookmark draft during the same app session.
+[Release notes and downloads for 0.8.1](https://github.com/H0777/Notchest/releases/tag/v0.8.1)
+
 ## What's new in 0.8.0
 
 ### Redesigned glass overview

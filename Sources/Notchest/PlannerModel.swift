@@ -14,6 +14,12 @@ enum PlannerScope: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+struct PlannerDraft {
+    var title = ""
+    var dueDate: Date?
+    var editingID: PlannerTask.ID?
+}
+
 @MainActor
 final class PlannerModel: ObservableObject {
     @Published private(set) var tasks: [PlannerTask]

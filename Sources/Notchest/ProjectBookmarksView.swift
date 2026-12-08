@@ -3,27 +3,25 @@ import SwiftUI
 struct ProjectBookmarksView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var bookmarks: ProjectBookmarks
-    @State private var title = ""
-    @State private var address = ""
-    @State private var editing: UUID?
     @State private var issue: ProjectBookmarks.ValidationError?
     @FocusState private var addressFocused: Bool
+    private var draft: ProjectBookmarkDraft { app.bookmarkDraft }
 
     var body: some View {
         VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 9) {
-                Text(editing == nil ? app.text("إضافة رابط", "Add a link") : app.text("تعديل الرابط", "Edit link"))
+                Text(draft.editingID == nil ? app.text("إضافة رابط", "Add a link") : app.text("تعديل الرابط", "Edit link"))
                     .font(.system(size: 12, weight: .semibold))
                 HStack(spacing: 8) {
-                    TextField(app.text("العنوان (اختياري)", "Title (optional)"), text: $title)
+                    TextField(app.text("العنوان (اختياري)", "Title (optional)"), text: $app.bookmarkDraft.title)
                         .frame(maxWidth: 140)
-                    TextField(app.text("رابط الموقع", "Website URL"), text: $address)
+                    TextField(app.text("رابط الموقع", "Website URL"), text: $app.bookmarkDraft.address)
                         .environment(\.layoutDirection, .leftToRight)
                         .focused($addressFocused)
                         .onSubmit(save)
                     Button(app.text("حفظ", "Save"), action: save)
-                        .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if editing != nil {
+                        .disabled(draft.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if draft.editingID != nil {
                         Button(app.text("إلغاء", "Cancel"), action: reset)
                     }
                 }
@@ -59,16 +57,14 @@ struct ProjectBookmarksView: View {
                     }
                     .help(app.text("فتح في المتصفح", "Open in browser"))
                     Button {
-                        title = item.title
-                        address = item.url.absoluteString
-                        editing = item.id
+                        app.bookmarkDraft = ProjectBookmarkDraft(title: item.title, address: item.url.absoluteString, editingID: item.id)
                         issue = nil
                         addressFocused = true
                     } label: { Image(systemName: "pencil") }
                     .help(app.text("تعديل الرابط", "Edit link"))
                     .accessibilityLabel(app.text("تعديل الرابط", "Edit link"))
                     Button {
-                        if editing == item.id { reset() }
+                        if draft.editingID == item.id { reset() }
                         bookmarks.remove(item)
                     } label: { Image(systemName: "trash") }
                     .help(app.text("إزالة الرابط", "Remove link"))
@@ -84,7 +80,7 @@ struct ProjectBookmarksView: View {
 
     private func save() {
         do {
-            try bookmarks.save(title: title, address: address, editing: editing)
+            try bookmarks.save(title: draft.title, address: draft.address, editing: draft.editingID)
             reset()
         } catch let validation as ProjectBookmarks.ValidationError {
             issue = validation
@@ -94,9 +90,8 @@ struct ProjectBookmarksView: View {
     }
 
     private func reset() {
-        title = ""
-        address = ""
-        editing = nil
+        addressFocused = false
+        app.bookmarkDraft = ProjectBookmarkDraft()
         issue = nil
     }
 

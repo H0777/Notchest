@@ -116,9 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return event
             }
             guard event.window === self.panel, !self.interactingWithDialogOrMenu else { return event }
-            if self.model.expanded && !self.pointerInside(expanded: true) {
-                self.pointerPolicy.transitioned(expanded: true, inside: false, now: ProcessInfo.processInfo.systemUptime)
-                self.schedulePointerCheck()
+            if self.model.expanded && self.editorHasFocus {
+                self.pointerPolicy.receivedEditorKey(at: ProcessInfo.processInfo.systemUptime)
+                self.reconcilePointer()
             }
             // A real terminal owns its Escape and control sequences while it has focus.
             if self.model.tab == .developer, self.model.developer.section == .terminal,
@@ -235,11 +235,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func pointerInside(expanded: Bool) -> Bool {
         let frame: CGRect
+        let preferences = model.islandPreferences
         if expanded { frame = panel.frame }
-        else if compactHovering && motionAllowed { frame = model.display.compactHoverFrame(preferences: model.islandPreferences) }
+        else if compactHovering && motionAllowed { frame = model.display.compactHoverFrame(preferences: preferences) }
         // The closing panel's visible area must not count as a fresh hover.
-        else { frame = model.display.windowFrame(preferences: model.islandPreferences, expanded: false) }
-        return frame.contains(NSEvent.mouseLocation)
+        else { frame = model.display.windowFrame(preferences: preferences, expanded: false) }
+        let corners = IslandCornerGeometry(compactHeight: model.display.size(preferences: preferences, expanded: false).height,
+                                           expandedHeight: model.display.size(preferences: preferences, expanded: true).height)
+        return IslandOutline.contains(NSEvent.mouseLocation, in: frame, radius: corners.radius(at: frame.height))
     }
 
     private func presentationChanged(expanded: Bool) {
@@ -262,10 +265,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.modalWindow != nil || panel.attachedSheet != nil || !trackingMenus.isEmpty
     }
 
-    private var editing: Bool {
-        guard panel.isKeyWindow else { return false }
-        if let textView = panel.firstResponder as? NSTextView { return textView.isEditable }
-        return panel.firstResponder is SwiftTerm.TerminalView
+    private var focusedTextEditor: NSTextView? {
+        guard panel.isKeyWindow, let textView = panel.firstResponder as? NSTextView, textView.isEditable else { return nil }
+        return textView
+    }
+
+    private var editorHasFocus: Bool {
+        panel.isKeyWindow && (focusedTextEditor != nil || panel.firstResponder is SwiftTerm.TerminalView)
     }
 
     private func reconcilePointer() {
@@ -273,10 +279,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let expanded = model.expanded
         let inside = pointerInside(expanded: expanded)
         let available = !interactingWithDialogOrMenu && NSEvent.pressedMouseButtons == 0
-        let hold = model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive || !available || editing
+        let hold = model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive || !available
+            || focusedTextEditor?.hasMarkedText() == true
         let action = pointerPolicy.evaluate(expanded: expanded, inside: inside,
                                             hoverEnabled: model.hoverEnabled && available,
-                                            holdOpen: hold, now: ProcessInfo.processInfo.systemUptime)
+                                            holdOpen: hold, editorFocused: editorHasFocus, now: ProcessInfo.processInfo.systemUptime)
         if let action {
             model.expanded = action == .open
         } else {
@@ -292,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func schedulePointerCheck() {
-        let deadline = pointerPolicy.deadline
+        let deadline = pointerPolicy.nextCheck(editorFocused: model.expanded && editorHasFocus)
         guard scheduledDeadline != deadline else { return }
         pointerTimer?.invalidate()
         pointerTimer = nil

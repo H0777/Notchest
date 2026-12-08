@@ -90,6 +90,13 @@ struct IslandDisplay: Equatable {
 
 /// Screen-attached shoulders and rounded lower corners, shared by SwiftUI and the AppKit backdrop.
 enum IslandOutline {
+    static func contains(_ point: CGPoint, in frame: CGRect, radius: CGFloat) -> Bool {
+        guard frame.contains(point) else { return false }
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        let localPoint = CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y)
+        return path(in: bounds, radius: radius).contains(localPoint)
+    }
+
     static func path(in bounds: CGRect, radius: CGFloat, inset: CGFloat = 0) -> CGPath {
         let rect = bounds.insetBy(dx: inset, dy: inset)
         let path = CGMutablePath()
