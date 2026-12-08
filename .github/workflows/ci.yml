@@ -18,11 +18,69 @@ jobs:
       - name: Validate website and feature gallery
         run: python3 Scripts/check-site.py
       - name: Upload feature gallery
+        id: gallery
         uses: actions/upload-artifact@v4
         with:
           name: notchest-feature-gallery
           path: site/assets/screenshots/*.jpg
           if-no-files-found: error
+      - name: Show the 0.8.0 gallery in the run summary
+        env:
+          GALLERY_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          GALLERY_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GALLERY_ARTIFACT_URL: ${{ steps.gallery.outputs.artifact-url }}
+        run: |
+          gallery_path=site/assets/screenshots
+          gallery_url="https://raw.githubusercontent.com/$GALLERY_REPOSITORY/$GALLERY_COMMIT/$gallery_path"
+
+          preview() {
+            local filename="$1" alt="$2"
+            local image_url="$gallery_url/$filename"
+            if [[ ! -s "$gallery_path/$filename" ]]; then
+              printf 'Missing gallery screenshot %s\n' "$gallery_path/$filename" >&2
+              return 1
+            fi
+            printf '[![%s](%s)](%s)\n\n' "$alt" "$image_url" "$image_url"
+          }
+
+          {
+            cat <<'MARKDOWN'
+          ## Notchest 0.8.0 gallery · معرض الصور
+
+          The refreshed glass interface brings key information into the overview. Opening and closing follow the notch’s current position if you reverse direction, and the app respects macOS Reduce Motion.
+
+          تعرض الواجهة الزجاجية الجديدة المعلومات الأساسية في الشاشة الرئيسية. عند عكس اتجاه الفتح أو الإغلاق، تتابع الحركة من موضع النوتش الحالي، ويحترم التطبيق خيار تقليل الحركة في macOS.
+
+          Select a screenshot to view it at full size. These app captures use demo data.
+
+          اضغط على أي لقطة لعرضها بالحجم الكامل. تعرض اللقطات بيانات توضيحية داخل التطبيق.
+
+          ### Glass overview · الشاشة الرئيسية الزجاجية
+
+          The new layout puts the date, time, and tool status at a glance. يعرض التصميم الجديد التاريخ والوقت وحالة الأدوات في مكان واحد.
+
+          MARKDOWN
+            preview overview.jpg 'Notchest 0.8.0 glass overview'
+
+            cat <<'MARKDOWN'
+          ### Tasks · مخطّط المهام
+
+          Use Today to see what’s due and start focus from a task. Use Week to review upcoming due dates. تعرّف على المواعيد المستحقة وابدأ جلسة تركيز من قائمة اليوم، وراجع مواعيدك القادمة في قائمة الأسبوع.
+
+          MARKDOWN
+            preview planner-today.jpg 'Tasks showing the Today list and focus controls'
+            preview planner-week.jpg 'Tasks showing the Week list and upcoming due dates'
+
+            cat <<'MARKDOWN'
+          ### Arabic interface · الواجهة العربية
+
+          Tabs and content follow the right-to-left layout in Arabic. تتبع التبويبات والمحتوى اتجاه القراءة من اليمين إلى اليسار.
+
+          MARKDOWN
+            preview arabic.jpg 'Notchest 0.8.0 overview in Arabic'
+
+            printf '[Download the complete gallery · تنزيل المعرض الكامل](%s)\n' "$GALLERY_ARTIFACT_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Build (debug, no signing)
         run: swift build
       - name: Run unit tests

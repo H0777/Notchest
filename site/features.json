@@ -1,5 +1,27 @@
 [
   {
+    "id": "planner-today",
+    "category": "everyday",
+    "image": "planner-today",
+    "title": "Today's tasks, in reach",
+    "title_ar": "مهام اليوم في متناولك",
+    "description": "See tasks due today or earlier, add a task, and mark your progress.",
+    "description_ar": "اعرض المهام المستحقة اليوم أو قبله، وأضف مهمة وحدد ما أنجزته.",
+    "note": "Tasks are saved locally. The screenshot uses examples.",
+    "note_ar": "تُحفظ المهام محليًا. تعرض الصورة أمثلة توضيحية."
+  },
+  {
+    "id": "planner-week",
+    "category": "everyday",
+    "image": "planner-week",
+    "title": "Plan what's ahead",
+    "title_ar": "خطط للأيام القادمة",
+    "description": "Review upcoming tasks grouped by day, with later tasks in their own section.",
+    "description_ar": "راجع المهام القادمة مرتبة حسب اليوم، والمهام الأبعد في قسم مستقل.",
+    "note": "Dates and task names in the screenshot are examples.",
+    "note_ar": "التواريخ وأسماء المهام في الصورة توضيحية."
+  },
+  {
     "id": "focus",
     "category": "everyday",
     "image": "focus",

@@ -1,6 +1,6 @@
 # Feature gallery and screenshot provenance
 
-The website contains **39 feature entries illustrated by 25 captures** of the
+The website contains **41 feature entries illustrated by 27 captures** of the
 running Notchest SwiftUI/AppKit interface. Related tools share a capture of their
 actual panel. The website provides descriptions, setup notes, filtering, search,
 and full-resolution image viewing in English and Arabic.
@@ -20,8 +20,8 @@ The terminal capture shows its start screen, and command and project examples
 use illustrative data. No music was played, and no camera, calendar,
 accessibility, or recording permissions were granted for these captures.
 
-The overview, Arabic interface, and AI usage captures show the 0.8.0 design.
-Other captures show the 0.7.3 interface. Documentation fixtures are
+The overview, Arabic interface, AI usage, and two task planner captures show
+the 0.8.0 design. Other captures show the 0.7.3 interface. Documentation fixtures are
 kept in `Scripts/gallery/`, outside production `Sources/`. The preparation script
 copies the app into an ignored build directory, injects demonstration models,
 skips background-service startup, and uses a separate bundle identifier. The
@@ -57,6 +57,7 @@ The identity banner and social card are separate brand artwork, generated with
 | Capture | Feature coverage |
 | --- | --- |
 | `overview.jpg` | Overview and keep-awake entry |
+| `planner-today.jpg`, `planner-week.jpg` | Tasks due today, task focus controls, and upcoming tasks grouped by date |
 | `focus.jpg`, `stopwatch.jpg` | Focus modes |
 | `notes.jpg` | Autosaved notes |
 | `clipboard.jpg` | Opt-in clipboard and search |
@@ -80,7 +81,9 @@ The identity banner and social card are separate brand artwork, generated with
 - Edit `site/features.json` for bilingual feature copy and capture mappings.
 - Run `python3 Scripts/build-site.py` to regenerate both landing pages.
 - Run `python3 Scripts/check-site.py` to validate the built artifact.
-- Pages and CI workflows validate the gallery before publishing.
+- Pages and CI workflows validate the gallery before publishing. CI includes
+  selected 0.8.0 captures in the run summary and uploads the JPEG collection as
+  `notchest-feature-gallery`.
 
 Documentation copy and setup requirements remain part of review; the validation
 script checks completeness and links, not whether an unsupported feature works.
