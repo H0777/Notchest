@@ -6,48 +6,63 @@ struct ToolsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(app: AppModel) { self.app = app; self.tools = app.tools }
 
+    private var motionEnabled: Bool { !reduceMotion && app.islandPreferences.motionEnabled }
+
     var body: some View {
         VStack(spacing: 11) {
             HStack(spacing: 7) {
-                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 7) {
-                ForEach(["system", "media", "files", "daily", "weather", "translate", "stocks"], id: \.self) { section in
-                    Button { tools.section = section } label: {
-                        Text(title(section)).font(.system(size: 11, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 7)
-                            .foregroundStyle(tools.section == section ? .white : .white.opacity(0.65))
-                            .background { if tools.section == section { Capsule().fill(.clear).notchestGlass(selected: true, radius: 20) } }
-                    }.buttonStyle(.plain)
-                } }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(["system", "media", "files", "captures", "daily", "bookmarks", "weather", "translate", "stocks"], id: \.self) { section in
+                            NotchestSectionButton(title(section), selected: tools.section == section) {
+                                tools.section = section
+                            }
+                        }
+                    }
                 }
                 if tools.busy { ProgressView().controlSize(.mini) }
             }
             ScrollView {
                 VStack(spacing: 12) {
-                    Group {
-                    switch tools.section {
-                    case "system": system
-                    case "media": media
-                    case "files": files
-                    case "weather": WeatherView(app: app, weather: app.weather)
-                    case "translate":
-                        if #available(macOS 15, *) { TranslationView(app: app) }
-                        else { Text(app.text("الترجمة داخل التطبيق تحتاج macOS 15 أو أحدث.", "In-app translation requires macOS 15 or later.")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).padding() }
-                    case "stocks": StocksView(app: app, stocks: app.stocks)
-                    default: daily
+                    ZStack(alignment: .top) {
+                        sectionContent
+                            .id(tools.section)
+                            .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled))
                     }
-                    }
-                    .id(tools.section)
-                    .transition(reduceMotion || !app.islandPreferences.motionEnabled ? .identity : .opacity.combined(with: .offset(y: 5)))
-                    .animation(reduceMotion || !app.islandPreferences.motionEnabled ? nil : .easeInOut(duration: app.islandPreferences.motion.navigationDuration), value: tools.section)
-                    if !tools.result.isEmpty {
-                        HStack(alignment: .top) {
-                            Text(tools.result).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(6).frame(maxWidth: .infinity, alignment: .leading)
-                            Button { tools.result = "" } label: { Image(systemName: "xmark").font(.system(size: 9)) }.buttonStyle(.plain)
-                        }.padding(12).foregroundStyle(.white.opacity(0.6)).notchestPanel(cornerRadius: 11)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .clipped()
+                    .animation(app.islandPreferences.motion.pageAnimation(enabled: motionEnabled), value: tools.section)
+                    if !tools.result.isEmpty { resultPanel }
                 }
             }
         }
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        switch tools.section {
+        case "system": system
+        case "media": media
+        case "files": files
+        case "captures": CaptureLibraryView(app: app, tools: tools)
+        case "bookmarks": ProjectBookmarksView(app: app, bookmarks: app.projectBookmarks)
+        case "weather": WeatherView(app: app, weather: app.weather)
+        case "translate":
+            if #available(macOS 15, *) { TranslationView(app: app) }
+            else {
+                Text(app.text("الترجمة داخل التطبيق تحتاج macOS 15 أو أحدث.", "In-app translation requires macOS 15 or later."))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).padding()
+            }
+        case "stocks": StocksView(app: app, stocks: app.stocks)
+        default: daily
+        }
+    }
+
+    private var resultPanel: some View {
+        HStack(alignment: .top) {
+            Text(tools.result).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(6).frame(maxWidth: .infinity, alignment: .leading)
+            Button { tools.result = "" } label: { Image(systemName: "xmark").font(.system(size: 9)) }.buttonStyle(.plain)
+        }.padding(12).foregroundStyle(.white.opacity(0.6)).notchestPanel(cornerRadius: 11)
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     private var system: some View {
@@ -134,8 +149,9 @@ struct ToolsView: View {
                             }.frame(height: 115).notchestPanel(cornerRadius: 10)
                                 .onChange(of: current) { id in
                                     guard let id else { return }
-                                    if reduceMotion || !app.islandPreferences.motionEnabled { proxy.scrollTo(id, anchor: .center) }
-                                    else { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                                    withAnimation(app.islandPreferences.motion.pageAnimation(enabled: motionEnabled)) {
+                                        proxy.scrollTo(id, anchor: .center)
+                                    }
                                 }
                         }
                     } else if !tools.plainLyrics.isEmpty {
@@ -190,9 +206,29 @@ struct ToolsView: View {
                     Button(app.text("تشغيل", "Run")) { tools.runShortcut() }.buttonStyle(.plain).foregroundStyle(notchestAccent).font(.system(size: 11))
                 }
             }
-            ForEach(Array(tools.calendarLines.enumerated()), id: \.offset) { _, line in
-                HStack { Image(systemName: "circle.fill").font(.system(size: 4)).foregroundStyle(notchestAccent); Text(line).font(.system(size: 11)); Spacer() }
-                    .padding(9).notchestPanel(cornerRadius: 8)
+            ForEach(tools.calendarItems) { event in
+                HStack(spacing: 9) {
+                    Image(systemName: "calendar").foregroundStyle(notchestAccent)
+                    Text(event.allDay ? app.text("طوال اليوم", "All day") : event.time.formatted(date: .omitted, time: .shortened))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                    Text(event.title.isEmpty ? app.text("حدث", "Event") : event.title).lineLimit(1)
+                    Spacer()
+                    if let url = event.meetingURL {
+                        Button {
+                            if !NSWorkspace.shared.open(url) {
+                                app.showToast(app.text("تعذّر فتح رابط الاجتماع.", "Could not open the meeting link."))
+                            }
+                        } label: {
+                            Label(app.text("انضمام", "Join"), systemImage: "video")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(notchestAccent)
+                        .help(url.host ?? url.absoluteString)
+                    }
+                }
+                .font(.system(size: 11))
+                .padding(10)
+                .notchestPanel(cornerRadius: 8)
             }
         }
     }
@@ -231,6 +267,8 @@ struct ToolsView: View {
         case "system": return app.text("النظام والصوت", "System & audio")
         case "media": return app.text("الوسائط", "Media")
         case "files": return app.text("الصور والملفات", "Images & files")
+        case "captures": return app.text("لقطات الشاشة", "Captures")
+        case "bookmarks": return app.text("الروابط المحفوظة", "Bookmarks")
         case "weather": return app.text("الطقس", "Weather")
         case "translate": return app.text("الترجمة", "Translate")
         case "stocks": return app.text("الأسهم", "Stocks")

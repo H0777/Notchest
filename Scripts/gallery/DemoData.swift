@@ -69,7 +69,12 @@ import Foundation
         app.tools.calculatorInput = "(12 + 8) * 3"; app.tools.calculatorResult = "60"
         app.tools.shortcutNames = ["Example: Start a focus session", "Example: Open workspace"]
         app.tools.selectedShortcut = app.tools.shortcutNames[0]
-        app.tools.calendarLines = ["10:00 · Example design review", "14:30 · Example project planning"]
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        app.tools.calendarItems = [
+            CalendarItem(title: "Example design review", time: today.addingTimeInterval(36_000), allDay: false, meetingURL: nil),
+            CalendarItem(title: "Example project planning", time: today.addingTimeInterval(52_200), allDay: false, meetingURL: nil)
+        ]
         app.tools.musicTitle = "Quiet Orbit"; app.tools.musicArtist = "Notchest demonstration track"
         app.tools.musicDuration = 214; app.tools.musicPosition = 78; app.tools.musicConnected = true
         app.tools.musicArtwork = NSImage(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Notchest.icns"))

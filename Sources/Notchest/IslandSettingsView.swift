@@ -17,22 +17,20 @@ struct IslandSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.text("Notchest، على طريقتك.", "Make Notchest yours."))
-                            .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        Text(model.text("غيّر الأبعاد وشاهد النتيجة فورًا.", "Adjust the dimensions and see them live."))
-                            .font(.system(size: 10)).foregroundStyle(.white.opacity(0.62))
-                    }
+                    Text(model.text("الإعدادات", "Settings"))
+                        .font(.system(size: 23, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button(model.text("استعادة الحجم", "Reset size")) {
                         var settings = model.islandPreferences
                         settings.resetDimensions()
                         model.islandPreferences = settings
                     }
-                    .buttonStyle(.plain).font(.system(size: 10, weight: .medium))
+                    .buttonStyle(NotchestPressStyle()).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(notchestAccent).help(model.text("استعادة أبعاد الجزيرة الافتراضية", "Restore the default island dimensions"))
                 }
 
+                GlassSettingsView(app: model)
                 languageRow
                 WorkspaceSettingsView(app: model)
                 Button(model.text("إعداد الاتصالات والأدوات", "Set up connections & tools")) { model.showingSetup = true }

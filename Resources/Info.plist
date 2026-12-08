@@ -22,9 +22,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.7.3</string>
+	<string>0.8.0</string>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>11</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -39,11 +39,15 @@
 	<string>Notchest uses the camera only when you open the local camera mirror.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Notchest uses the microphone when you dictate a task.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Notchest creates reminders only when you submit a new reminder.</string>
+	<string>Notchest creates reminders when you add or export one.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>Notchest creates reminders only when you submit a new reminder.</string>
+	<string>Notchest creates reminders when you add or export one.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Notchest turns speech into a task draft when you request dictation.</string>
 </dict>
 </plist>

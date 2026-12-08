@@ -5,6 +5,7 @@ struct FocusClock: Codable {
     var duration: TimeInterval = 25 * 60
     var pausedRemaining: TimeInterval = 25 * 60
     var deadline: Date?
+    var taskID: UUID?
 
     var isRunning: Bool { deadline != nil }
 
@@ -27,6 +28,7 @@ struct FocusClock: Codable {
         duration = TimeInterval(minutes * 60)
         pausedRemaining = duration
         deadline = nil
+        taskID = nil
     }
 
     @discardableResult
@@ -34,6 +36,7 @@ struct FocusClock: Codable {
         guard let deadline, deadline <= now else { return false }
         self.deadline = nil
         pausedRemaining = 0
+        taskID = nil
         return true
     }
 }

@@ -38,6 +38,15 @@ Quickly toggling the island used to make the window jump and the cards shift. Yo
 
 [Release notes and downloads for 0.7.3](https://github.com/H0777/Notchest/releases/tag/v0.7.3)
 
+## What's new in 0.8.0
+
+- **Tasks** keeps an Inbox, today's work, the week ahead, and completed tasks. Set a date, start a focus session for a task, or send a copy to Apple Reminders. Press `⌘8` while the panel is active to open Tasks.
+- **Dictate a task** fills a draft using on-device speech recognition when the selected language is available on your Mac. Review the draft before adding it.
+- **Tools** includes bookmarks, a library of screenshots taken in Notchest, and Join buttons for supported meeting links in Apple Calendar events.
+- The glass interface gives the overview, usage figures, and task dates more space. The compact notch widens slightly on hover, and content appears as the window expands. Both follow the app's motion preference and macOS Reduce Motion.
+
+[Release notes and downloads for 0.8.0](https://github.com/H0777/Notchest/releases/tag/v0.8.0)
+
 [![Notchest overview — actual running interface with illustrative documentation data](site/assets/screenshots/overview.jpg)](https://h0777.github.io/Notchest/#features)
 
 *An actual app capture. Documentation screenshots use labeled sample data;

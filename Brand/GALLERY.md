@@ -20,8 +20,8 @@ The terminal capture shows its start screen, and command and project examples
 use illustrative data. No music was played, and no camera, calendar,
 accessibility, or recording permissions were granted for these captures.
 
-The screenshots reflect the 0.7.3 interface, including the glass surface,
-updated overview and AI summaries. Documentation fixtures are
+The overview, Arabic interface, and AI usage captures show the 0.8.0 design.
+Other captures show the 0.7.3 interface. Documentation fixtures are
 kept in `Scripts/gallery/`, outside production `Sources/`. The preparation script
 copies the app into an ignored build directory, injects demonstration models,
 skips background-service startup, and uses a separate bundle identifier. The

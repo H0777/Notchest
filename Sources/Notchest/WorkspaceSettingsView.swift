@@ -1,20 +1,41 @@
 import SwiftUI
 
-struct WorkspaceSettingsView: View {
+struct GlassSettingsView: View {
     @ObservedObject var app: AppModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(app.text("الزجاج والشفافية", "Glass & transparency"), systemImage: "drop.halffull").font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(app.text("الزجاج والشفافية", "Glass & transparency"), systemImage: "drop.halffull")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if !reduceTransparency && contrast != .increased {
+                    Text(1 - app.workspace.validated().backgroundOpacity, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(notchestAccent)
+                        .accessibilityHidden(true)
+                }
+            }
             Slider(value: Binding(get: { 1 - app.workspace.backgroundOpacity }, set: { app.workspace.backgroundOpacity = 1 - $0 }), in: 0.25...0.92) {
                 Text(app.text("شفافية الخلفية", "Background transparency"))
-            }.tint(notchestAccent).disabled(reduceTransparency || contrast == .increased)
-            HStack { Text(app.text("أكثر تعتيماً", "More solid")); Spacer(); Text(app.text("أكثر شفافية", "More transparent")) }.font(.system(size: 9)).foregroundStyle(.white.opacity(0.65))
+            }.labelsHidden().tint(notchestAccent).disabled(reduceTransparency || contrast == .increased)
+            HStack {
+                Text(app.text("أكثر تعتيماً", "More solid"))
+                Spacer()
+                Text(app.text("أكثر شفافية", "More transparent"))
+            }.font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
             if reduceTransparency || contrast == .increased {
                 Text(app.text("إعدادات تسهيلات الاستخدام في macOS تمنح الوضوح الأولوية.", "macOS accessibility settings take priority for readability.")).font(.system(size: 10)).foregroundStyle(.orange)
             }
-        }.padding(13).notchestPanel(cornerRadius: 14)
+        }.padding(15).notchestPanel(cornerRadius: 14)
+    }
+}
+
+struct WorkspaceSettingsView: View {
+    @ObservedObject var app: AppModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(app.text("صفحتك الرئيسية", "Your overview"), systemImage: "square.grid.2x2").font(.system(size: 12, weight: .semibold))
             HStack {

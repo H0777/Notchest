@@ -1,5 +1,38 @@
 import SwiftUI
 
+struct NotchestSectionButton: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchestMotionEnabled) private var motionEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(_ title: String, selected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.selected = selected
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .foregroundStyle(.white.opacity(selected || contrast == .increased ? 1 : 0.72))
+                .background {
+                    Capsule()
+                        .fill(.white.opacity(selected ? (contrast == .increased ? 0.27 : 0.15) : 0))
+                        .animation(selected && motionEnabled && !reduceMotion ? .easeOut(duration: 0.13) : nil, value: selected)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(NotchestPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct DeveloperView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var dev: DeveloperModel
@@ -7,64 +40,56 @@ struct DeveloperView: View {
 
     init(app: AppModel) { self.app = app; self.dev = app.developer }
 
+    private var motionEnabled: Bool { !reduceMotion && app.islandPreferences.motionEnabled }
+
     var body: some View {
         VStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) {
-                ForEach(DeveloperSection.allCases) { section in
-                    Button { dev.section = section } label: {
-                        Text(section.title(app.arabic)).font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 13).padding(.vertical, 7)
-                            .foregroundStyle(dev.section == section ? .white : .white.opacity(0.65))
-                            .background { if dev.section == section { Capsule().fill(.clear).notchestGlass(selected: true, radius: 20) } }
-                    }.buttonStyle(.plain)
-                }
-            } }
-            Group {
-                switch dev.section {
-                case .usage: usage
-                case .text: workbench
-                case .terminal: EmbeddedTerminalPanel(app: app, developer: dev)
-                case .command: commands
-                case .git: git
-                case .activity: ActivityView(app: app, activity: app.activity)
-                case .snippets: snippets
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(DeveloperSection.allCases) { section in
+                        NotchestSectionButton(section.title(app.arabic), selected: dev.section == section) {
+                            dev.section = section
+                        }
+                    }
                 }
             }
-            .id(dev.section)
+            ZStack(alignment: .top) {
+                sectionContent
+                    .id(dev.section)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled))
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .transition(reduceMotion || !app.islandPreferences.motionEnabled ? .identity : .opacity.combined(with: .offset(y: 5)))
-            .animation(reduceMotion || !app.islandPreferences.motionEnabled ? nil : .easeInOut(duration: app.islandPreferences.motion.navigationDuration), value: dev.section)
+            .clipped()
+            .animation(app.islandPreferences.motion.pageAnimation(enabled: motionEnabled), value: dev.section)
+        }
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        switch dev.section {
+        case .usage: usage
+        case .text: workbench
+        case .terminal: EmbeddedTerminalPanel(app: app, developer: dev)
+        case .command: commands
+        case .git: git
+        case .activity: ActivityView(app: app, activity: app.activity)
+        case .snippets: snippets
         }
     }
 
     private var usage: some View {
         ScrollView {
-            VStack(spacing: 9) {
-                HStack(spacing: 9) {
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
                     ForEach(AIProvider.allCases) { provider in
-                        let snapshot = dev.usageByProvider[provider]
-                        Button { dev.changeProvider(provider) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack { Text(provider.rawValue).font(.system(size: 12, weight: .semibold)); Spacer(); if dev.provider == provider { Image(systemName: "checkmark.circle.fill").foregroundStyle(notchestAccent) } }
-                                Text(usageSummaryStatus(snapshot))
-                                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
-                                if let date = snapshot?.scannedAt { (Text(app.text("آخر قراءة: ", "Checked: ")) + Text(date, style: .relative)).font(.system(size: 9)).foregroundStyle(.white.opacity(0.65)) }
-                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).notchestPanel(cornerRadius: 14, tint: dev.provider == provider ? notchestAccent : nil)
-                        }.buttonStyle(.plain)
+                        providerCard(provider)
                     }
                 }
-                HStack(spacing: 8) {
-                    Text(dev.provider.rawValue).font(.system(size: 11, weight: .semibold))
-                    Toggle(app.text("تنبيهات Codex عند 80% و95%", "Codex alerts at 80% and 95%"), isOn: $dev.usageAlertsEnabled).toggleStyle(.checkbox).font(.system(size: 10))
-                    Spacer()
-                    if dev.refreshing { ProgressView().controlSize(.mini) }
-                    Toggle(app.text("قراءة الإحصاءات المحلية", "Read local usage"), isOn: $dev.trackingEnabled).labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(notchestAccent)
-                    smallButton("arrow.clockwise", app.text("تحديث", "Refresh")) { dev.refreshAllUsage() }
-                    smallButton("folder", app.text("مجلّد السجلّات", "Logs folder")) { dev.chooseUsageFolder() }
+                usageControls
+                if dev.trackingEnabled && dev.usage.fileCount > 0 {
+                    usageMetrics
                 }
-                if dev.provider == .codex {
-                    liveLimits
-                }
+                if dev.provider == .codex { liveLimits }
                 if !dev.trackingEnabled {
                     VStack(spacing: 12) {
                         Text(app.text("قراءة الإحصاءات متوقّفة", "Usage tracking is paused"))
@@ -78,37 +103,11 @@ struct DeveloperView: View {
                         Image(systemName: "chart.bar.xaxis").font(.system(size: 27, weight: .light)).foregroundStyle(notchestAccent)
                         Text(dev.localReadFailed && !dev.usage.missingDirectory ? app.text("تعذّرت قراءة السجلات", "Could not read usage logs") : app.text("لم نعثر على سجلّات \(dev.provider.rawValue)", "No \(dev.provider.rawValue) logs found" )).font(.system(size: 15, weight: .semibold))
                         Text(dev.usage.partial ? app.text("تجاوزت السجلات حدود القراءة. اختر مجلداً أصغر أو سجلات أحدث.", "The logs exceed the reading limits. Choose a smaller folder or more recent logs.") : app.text("استخدم الأداة محليًا، أو اختر مجلّد سجلّاتها من الزر أعلاه. إذا كان المجلّد موجوداً، تحقّق من صلاحيات القراءة.", "Use the tool locally, or select its log folder above. If the folder exists, check read permissions."))
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
-                    }.frame(maxWidth: .infinity).padding(.vertical, 32)
+                            .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
+                            .multilineTextAlignment(.center)
+                    }.frame(maxWidth: .infinity).padding(.horizontal, 18).padding(.vertical, 25)
                 } else {
-                    HStack(spacing: 9) {
-                        metric(app.text("رموز اليوم", "TOKENS TODAY"), value: short(dev.usage.today.total), detail: app.text("دخل + خرج، متضمّنًا الكاش", "Input + output, cache included"))
-                        metric(app.text("آخر 7 أيام", "LAST 7 DAYS"), value: short(dev.usage.week.total), detail: app.text("من السجلّات المقروءة", "From scanned local logs"))
-                        metric(app.text("إعادة استخدام الكاش اليوم", "INPUT CACHE TODAY"), value: dev.usage.today.input > 0 ? "\(Int(Double(dev.usage.today.cached) / Double(dev.usage.today.input) * 100))%" : "—", detail: app.text("\(short(dev.usage.today.output)) رموز خرج", "\(short(dev.usage.today.output)) output tokens"))
-                    }
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 11) {
-                            Text(app.text("حدود من السجلات المحلية", "LIMITS FROM LOCAL LOGS")).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-                            if let primary = dev.usage.primary { window(primary) }
-                            if let secondary = dev.usage.secondary { window(secondary) }
-                            if dev.usage.primary == nil && dev.usage.secondary == nil {
-                                Text(app.text("حدود الحساب غير متاحة في هذه السجلّات", "Account limits are unavailable in these logs"))
-                                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).padding(.vertical, 18)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(app.text("النشاط الأسبوعي", "WEEKLY ACTIVITY")).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-                            HStack(alignment: .bottom, spacing: 10) {
-                                ForEach(Array(dev.usage.daily.enumerated()), id: \.offset) { _, item in
-                                    VStack(spacing: 4) {
-                                        RoundedRectangle(cornerRadius: 3).fill(notchestAccent.opacity(Calendar.current.isDateInToday(item.date) ? 0.9 : 0.25))
-                                            .frame(width: 17, height: max(3, 40 * Double(item.tokens) / Double(max(1, dev.usage.daily.map(\.tokens).max() ?? 1))))
-                                        Text(item.date, format: .dateTime.weekday(.narrow)).font(.system(size: 8)).foregroundStyle(.white.opacity(0.55))
-                                    }.help("\(item.tokens.formatted()) tokens")
-                                }
-                            }.frame(height: 56, alignment: .bottom).environment(\.locale, Locale(identifier: app.arabic ? "ar" : "en"))
-                        }.frame(width: 195)
-                    }.padding(11).notchestPanel(cornerRadius: 13)
+                    usageBreakdown
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Label(app.text("تلقائي · كل 5 ثوانٍ", "Auto · every 5 seconds"), systemImage: "arrow.triangle.2.circlepath")
@@ -126,11 +125,115 @@ struct DeveloperView: View {
                         } else if dev.usage.partial || dev.usage.unreadableFiles > 0 {
                             Text(app.text("القراءة جزئية؛ بعض السجلّات كبيرة أو غير قابلة للقراءة.", "Partial scan: some logs were too large or unreadable.")).foregroundStyle(.orange)
                         }
-                    }.font(.system(size: 9)).foregroundStyle(.white.opacity(0.55)).frame(maxWidth: .infinity, alignment: .leading)
+                    }.font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
         .onAppear { dev.refreshAutomatically() }
+    }
+
+    private func providerCard(_ provider: AIProvider) -> some View {
+        let snapshot = dev.usageByProvider[provider]
+        let selected = dev.provider == provider
+        let tint = provider == .codex ? NotchestPalette.cyan : NotchestPalette.coral
+        return Button { dev.changeProvider(provider) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: provider == .codex ? "terminal.fill" : "sun.max")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 31, height: 31)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(provider.rawValue).font(.system(size: 13, weight: .semibold))
+                    Text(usageSummaryStatus(snapshot))
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchestPalette.secondary)
+                        .lineLimit(1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .opacity(selected ? 1 : 0)
+                        .accessibilityHidden(true)
+                    if let date = snapshot?.scannedAt {
+                        Text(date, style: .relative)
+                            .font(.system(size: 9).monospacedDigit())
+                            .foregroundStyle(NotchestPalette.secondary)
+                            .lineLimit(1)
+                            .accessibilityLabel(Text(app.text("آخر قراءة: ", "Last checked: ")) + Text(date, style: .relative))
+                    }
+                }
+            }
+            .padding(11)
+            .frame(minHeight: 60)
+            .notchestPanel(cornerRadius: 13, tint: selected ? tint : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NotchestPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var usageControls: some View {
+        HStack(spacing: 7) {
+            Toggle(app.text("قراءة السجلّات", "Read local logs"), isOn: $dev.trackingEnabled)
+                .toggleStyle(.switch).controlSize(.mini).tint(notchestAccent)
+            Divider().frame(height: 14).padding(.horizontal, 3)
+            Toggle(app.text("تنبيهات Codex عند 80% و95%", "Codex alerts at 80% and 95%"), isOn: $dev.usageAlertsEnabled)
+                .toggleStyle(.checkbox)
+            Spacer(minLength: 0)
+            if dev.refreshing { ProgressView().controlSize(.mini) }
+            smallButton("arrow.clockwise", app.text("تحديث", "Refresh")) { dev.refreshAllUsage() }
+            smallButton("folder", app.text("مجلّد السجلّات", "Logs folder")) { dev.chooseUsageFolder() }
+        }
+        .font(.system(size: 11))
+        .padding(.horizontal, 9).padding(.vertical, 3)
+        .notchestPanel(cornerRadius: 10)
+    }
+
+    private var usageMetrics: some View {
+        HStack(spacing: 10) {
+            metric(app.text("رموز اليوم", "Tokens today"), value: short(dev.usage.today.total), detail: app.text("دخل + خرج، متضمّنًا الكاش", "Input and output, including cache"))
+            metric(app.text("آخر 7 أيام", "Last 7 days"), value: short(dev.usage.week.total), detail: app.text("من السجلّات المقروءة", "From scanned logs"))
+            metric(app.text("إعادة استخدام الكاش اليوم", "Input cache today"), value: dev.usage.today.input > 0 ? "\(Int(Double(dev.usage.today.cached) / Double(dev.usage.today.input) * 100))%" : "—", detail: app.text("\(short(dev.usage.today.output)) رموز خرج", "\(short(dev.usage.today.output)) output tokens"))
+        }
+    }
+
+    private var usageBreakdown: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(app.text("حدود السجلّات المحلية", "Limits from local logs"))
+                    .font(.system(size: 12, weight: .semibold))
+                if let primary = dev.usage.primary { window(primary) }
+                if let secondary = dev.usage.secondary { window(secondary) }
+                if dev.usage.primary == nil && dev.usage.secondary == nil {
+                    Text(app.text("حدود الحساب غير متاحة في هذه السجلّات", "Account limits are unavailable in these logs"))
+                        .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(app.text("النشاط الأسبوعي", "Weekly activity"))
+                    .font(.system(size: 12, weight: .semibold))
+                let peak = max(1, dev.usage.daily.map(\.tokens).max() ?? 1)
+                HStack(alignment: .bottom, spacing: 6) {
+                    ForEach(Array(dev.usage.daily.enumerated()), id: \.offset) { _, item in
+                        VStack(spacing: 4) {
+                            Capsule()
+                                .fill(notchestAccent.opacity(Calendar.current.isDateInToday(item.date) ? 0.95 : 0.45))
+                                .frame(width: 12, height: max(3, 39 * Double(item.tokens) / Double(peak)))
+                            Text(item.date, format: .dateTime.weekday(.narrow))
+                                .font(.system(size: 9))
+                                .foregroundStyle(NotchestPalette.secondary)
+                        }.frame(maxWidth: .infinity)
+                            .help(app.text("\(item.tokens.formatted()) رمز", "\(item.tokens.formatted()) tokens"))
+                    }
+                }.frame(height: 55, alignment: .bottom)
+            }.frame(width: 179)
+        }
+        .padding(12)
+        .notchestPanel(cornerRadius: 13)
     }
 
     private func usageSummaryStatus(_ snapshot: UsageSnapshot?) -> String {
@@ -149,16 +252,21 @@ struct DeveloperView: View {
     /// visible whether or not local log reading is enabled or logs exist.
     private var liveLimits: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(app.text("حدود الحساب الحيّة", "Live account limits")).font(.system(size: 10, weight: .semibold)).foregroundStyle(notchestAccent)
-                Spacer()
+            HStack(spacing: 7) {
+                Label(app.text("حدود الحساب الحيّة", "Live account limits"), systemImage: "gauge.with.dots.needle.33percent")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(notchestAccent)
+                Spacer(minLength: 0)
                 if dev.liveCodexLoading { ProgressView().controlSize(.mini) }
                 Toggle(app.text("تحديث تلقائي كل دقيقة", "Auto-refresh every minute"), isOn: $dev.liveAutoRefreshEnabled)
-                    .toggleStyle(.switch).controlSize(.mini).tint(notchestAccent).font(.system(size: 9))
+                    .toggleStyle(.switch).controlSize(.mini).tint(notchestAccent).font(.system(size: 10))
             }
             if let error = dev.liveCodexError {
-                Text(error).font(.system(size: 10)).foregroundStyle(.orange)
-                if dev.liveAutoRefreshEnabled { Text(app.text("سنعيد المحاولة تلقائياً؛ يمكنك أيضاً ضغط تحديث.", "Retrying automatically. You can also press Refresh.")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55)) }
+                Text(error).font(.system(size: 11)).foregroundStyle(NotchestPalette.amber)
+                if dev.liveAutoRefreshEnabled {
+                    Text(app.text("سنعيد المحاولة تلقائيًا. يمكنك أيضًا الضغط على تحديث.", "Retrying automatically. You can also press Refresh."))
+                        .font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary)
+                }
             }
             if let live = dev.liveCodex {
                 VStack(alignment: .leading, spacing: 11) {
@@ -168,28 +276,34 @@ struct DeveloperView: View {
                             .foregroundStyle(stale ? .orange : notchestAccent)
                         Spacer()
                         Text(app.text("آخر اتصال: ", "Last fetched: ")) + Text(live.fetchedAt, style: .relative)
-                    }.font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+                    }.font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary)
                     if let primary = live.primary { window(primary, stale: stale) }
                     if let secondary = live.secondary { window(secondary, stale: stale) }
                     if let lifetime = live.lifetimeTokens {
                         Text(app.text("إجمالي رموز الحساب المسجّل: \(short(lifetime))", "Account lifetime tokens: \(short(lifetime))"))
-                            .font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary)
                     }
                 }
             } else if !dev.liveCodexLoading && dev.liveCodexError == nil {
                 Text(app.text("فعّل التحديث التلقائي لقراءة حدود حسابك عبر Codex CLI المسجّل دخوله. يعمل بشكل مستقل عن السجلات المحلية.", "Enable auto-refresh to read account limits through your signed-in Codex CLI, independently of local logs."))
-                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
             }
         }.padding(11).notchestPanel(cornerRadius: 13)
     }
 
     private func metric(_ title: String, value: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-            Text(value).font(.system(size: 23, weight: .light, design: .rounded)).foregroundStyle(notchestAccent)
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchestPalette.secondary)
+                .lineLimit(1)
+            Text(value).font(.system(size: 25, weight: .semibold, design: .rounded)).monospacedDigit()
+                .foregroundStyle(.white)
                 .environment(\.layoutDirection, .leftToRight)
-            Text(detail).font(.system(size: 8)).foregroundStyle(.white.opacity(0.3)).lineLimit(1)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(11).notchestPanel(cornerRadius: 13)
+            Text(detail).font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary).lineLimit(2)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, minHeight: 87, maxHeight: .infinity, alignment: .topLeading)
+        .notchestPanel(cornerRadius: 12)
+        .accessibilityElement(children: .combine)
     }
 
     private func window(_ window: UsageWindow, stale: Bool = false) -> some View {
@@ -203,16 +317,19 @@ struct DeveloperView: View {
             }.font(.system(size: 10))
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.06))
-                    Capsule().fill(remaining < 15 ? .orange : notchestAccent.opacity(0.7)).frame(width: proxy.size.width * remaining / 100)
+                    Capsule().fill(.white.opacity(0.12))
+                    Capsule().fill(expired ? .gray : remaining < 15 ? NotchestPalette.amber : notchestAccent.opacity(0.85))
+                        .frame(width: proxy.size.width * remaining / 100)
                 }
-            }.frame(height: 4).environment(\.layoutDirection, .leftToRight)
+            }.frame(height: 4)
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityHidden(true)
             if let reset = window.resetsAt {
                 HStack {
                     Text(app.text("موعد التجديد المسجّل", "Recorded reset"))
                     Spacer()
                     Text(reset, format: .dateTime.month(.abbreviated).day().hour().minute())
-                }.font(.system(size: 8)).foregroundStyle(.white.opacity(0.3))
+                }.font(.system(size: 10)).foregroundStyle(NotchestPalette.secondary)
             }
         }
     }
