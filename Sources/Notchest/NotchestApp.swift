@@ -196,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateRootView() {
-        let host = ClearHostingView(rootView: IslandView(model: model, onHover: { [weak self] _ in self?.reconcilePointer() }, activate: { [weak self] in self?.panel.makeKey() }))
+        let host = ClearHostingView(rootView: IslandView(model: model, onPointerMove: { [weak self] in self?.reconcilePointer() }, activate: { [weak self] in self?.panel.makeKey() }))
         host.sizingOptions = []
         let background = NotchestWindowBackdrop(frame: panel.contentView?.bounds ?? .zero)
         host.wantsLayer = true
