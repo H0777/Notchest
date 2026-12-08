@@ -21,6 +21,19 @@ final class IslandFrameTransitionTests: XCTestCase {
         XCTAssertEqual(opening.frame(at: 1.1), expanded)
     }
 
+    func testOpeningStartsSoftlyAndTheHoverFrameStaysWithinScreenLimits() {
+        let opening = IslandFrameTransition(start: compact, target: expanded, expanded: true)
+        XCTAssertLessThan(opening.frame(at: 0.1).width - compact.width, (expanded.width - compact.width) * 0.1)
+
+        let display = IslandDisplay(frame: CGRect(x: -333, y: 0, width: 333, height: 800))
+        let rest = display.windowFrame(preferences: .init(), expanded: false)
+        let hover = display.compactHoverFrame(preferences: .init())
+        XCTAssertEqual(hover.midX, rest.midX)
+        XCTAssertEqual(hover.maxY, rest.maxY)
+        XCTAssertEqual(hover.height, rest.height)
+        XCTAssertEqual(hover.width, 317)
+    }
+
     func testMidFlightReversalStartsAtTheVisibleFrameAndKeepsItsScreenAnchor() {
         let opening = IslandFrameTransition(start: compact, target: expanded, expanded: true)
         let visible = opening.frame(at: 0.35)

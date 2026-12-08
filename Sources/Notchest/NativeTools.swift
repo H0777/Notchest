@@ -10,6 +10,52 @@ import ApplicationServices
 
 struct AudioOutput: Identifiable { let id: AudioDeviceID; let name: String }
 
+struct SavedCapture: Identifiable {
+    let url: URL
+    let createdAt: Date?
+    var id: URL { url }
+}
+
+struct CalendarItem: Identifiable {
+    let id = UUID()
+    let title: String
+    let time: Date
+    let allDay: Bool
+    let meetingURL: URL?
+
+    static func meetingLink(_ explicitURL: URL?, text: [String], detector: NSDataDetector?) -> URL? {
+        if let explicitURL, isMeetingLink(explicitURL) { return explicitURL }
+        guard let detector else { return nil }
+        for value in text {
+            let range = NSRange(value.startIndex..<value.endIndex, in: value)
+            if let url = detector.matches(in: value, range: range).compactMap(\.url).first(where: isMeetingLink) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private static func isMeetingLink(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https",
+              parts.user == nil, parts.password == nil,
+              let host = parts.host?.lowercased() else { return false }
+        if let port = parts.port, port != 443 { return false }
+        let path = parts.path.lowercased()
+        if host == "meet.google.com" {
+            return path.range(of: "^/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$", options: .regularExpression) != nil
+        }
+        if host == "teams.microsoft.com" || host == "teams.live.com" || host == "teams.cloud.microsoft" {
+            return path.hasPrefix("/l/meetup-join/") || path.hasPrefix("/meet/")
+        }
+        if host == "zoom.us" || host.hasSuffix(".zoom.us") || host == "zoomgov.com" || host.hasSuffix(".zoomgov.com") {
+            return ["/j/", "/my/", "/w/"].contains(where: { path.hasPrefix($0) && path.count > $0.count })
+        }
+        return (host == "webex.com" || host.hasSuffix(".webex.com")) &&
+            (path.hasPrefix("/meet/") || path.hasPrefix("/join/") || path.contains("/j.php"))
+    }
+}
+
 @MainActor
 final class NativeTools: ObservableObject {
     @Published var section = "system"
@@ -25,7 +71,8 @@ final class NativeTools: ObservableObject {
     @Published var searchQuery = ""
     @Published var calculatorInput = ""
     @Published var calculatorResult = ""
-    @Published var calendarLines: [String] = []
+    @Published var calendarItems: [CalendarItem] = []
+    @Published private(set) var savedCaptures: [SavedCapture] = []
     @Published var musicTitle = ""
     @Published var musicArtist = ""
     @Published var musicAlbum = ""
@@ -224,7 +271,7 @@ final class NativeTools: ObservableObject {
 
     func screenshot(addToShelf: @escaping (URL) -> Void) {
         collapse?()
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Notchest/Captures")
+        let folder = captureFolder
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         catch { notify?(error.localizedDescription); return }
         let url = folder.appendingPathComponent("Capture-\(UUID().uuidString.prefix(8)).png")
@@ -237,7 +284,40 @@ final class NativeTools: ObservableObject {
                 do { try task.run(); task.waitUntilExit(); return task.terminationStatus == 0 && FileManager.default.fileExists(atPath: url.path) }
                 catch { return false }
             }.value
-            if success { addToShelf(url) }
+            if success {
+                loadCaptures()
+                addToShelf(url)
+            }
+        }
+    }
+
+    private var captureFolder: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("Notchest/Captures", isDirectory: true)
+    }
+
+    func loadCaptures() {
+        let keys: Set<URLResourceKey> = [.creationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
+        do {
+            let files = try FileManager.default.contentsOfDirectory(
+                at: captureFolder,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles]
+            )
+            savedCaptures = files.compactMap { url -> SavedCapture? in
+                guard url.lastPathComponent.hasPrefix("Capture-"), url.pathExtension == "png",
+                      let values = try? url.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+                return SavedCapture(url: url, createdAt: values.creationDate)
+            }.sorted {
+                let leftDate = $0.createdAt ?? .distantPast
+                let rightDate = $1.createdAt ?? .distantPast
+                return leftDate == rightDate ? $0.url.lastPathComponent < $1.url.lastPathComponent : leftDate > rightDate
+            }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            savedCaptures = []
+        } catch {
+            savedCaptures = []
+            notify?(ServiceText("تعذّرت قراءة لقطات Notchest.", "Could not read Notchest captures.").resolved(arabicUI: arabicUI))
         }
     }
 
@@ -314,12 +394,24 @@ final class NativeTools: ObservableObject {
     func loadCalendar() {
         requestEventAccess(reminders: false) { [weak self] allowed in
             guard let self else { return }
-            guard allowed else { self.notify?(ServiceText("لم تُمنح صلاحية التقويم", "Calendar access not granted").resolved(arabicUI: self.arabicUI)); return }
+            guard allowed else {
+                self.calendarItems = []
+                self.notify?(ServiceText("لم تُمنح صلاحية التقويم", "Calendar access not granted").resolved(arabicUI: self.arabicUI))
+                return
+            }
             let start = Date()
-            let end = Calendar.current.date(byAdding: .day, value: 1, to: start)!
-            let events = self.eventStore.events(matching: self.eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)).sorted { $0.startDate < $1.startDate }.prefix(8)
-            let formatter = DateFormatter(); formatter.timeStyle = .short
-            self.calendarLines = events.map { "\(formatter.string(from: $0.startDate)) · \($0.title ?? ServiceText("حدث", "Event").resolved(arabicUI: self.arabicUI))" }
+            let end = start.addingTimeInterval(24 * 60 * 60)
+            let events = self.eventStore.events(matching: self.eventStore.predicateForEvents(withStart: start, end: end, calendars: nil))
+                .sorted { $0.startDate < $1.startDate }.prefix(8)
+            let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+            self.calendarItems = events.map { event in
+                CalendarItem(
+                    title: event.title ?? "",
+                    time: event.startDate,
+                    allDay: event.isAllDay,
+                    meetingURL: CalendarItem.meetingLink(event.url, text: [event.location, event.notes].compactMap { $0 }, detector: detector)
+                )
+            }
             if events.isEmpty { self.notify?(ServiceText("لا توجد أحداث في الساعات الـ24 المقبلة", "No events in the next 24 hours").resolved(arabicUI: self.arabicUI)) }
         }
     }
@@ -331,15 +423,39 @@ final class NativeTools: ObservableObject {
         alert.addButton(withTitle: arabic ? "إضافة" : "Add"); alert.addButton(withTitle: arabic ? "إلغاء" : "Cancel")
         let title = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
         alert.accessoryView = title; alert.window.initialFirstResponder = title
-        guard alert.runModal() == .alertFirstButtonReturn, !title.stringValue.isEmpty else { return }
-        let value = title.stringValue
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        addReminder(title: title.stringValue, dueDate: nil)
+    }
+
+    func addReminder(title: String, dueDate: Date?, completion: ((Bool) -> Void)? = nil) {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { completion?(false); return }
         requestEventAccess(reminders: true) { [weak self] allowed in
-            guard let self else { return }
-            guard allowed, let calendar = self.eventStore.defaultCalendarForNewReminders() else { self.notify?(ServiceText("لم تُمنح صلاحية التذكيرات", "Reminders access not granted").resolved(arabicUI: self.arabicUI)); return }
+            guard let self else { completion?(false); return }
+            guard allowed else {
+                self.notify?(ServiceText("لم تُمنح صلاحية التذكيرات", "Reminders access not granted").resolved(arabicUI: self.arabicUI))
+                completion?(false)
+                return
+            }
+            guard let calendar = self.eventStore.defaultCalendarForNewReminders() else {
+                self.notify?(ServiceText("لم تُعثر على قائمة تذكيرات افتراضية", "No default reminders list is available").resolved(arabicUI: self.arabicUI))
+                completion?(false)
+                return
+            }
             let reminder = EKReminder(eventStore: self.eventStore)
-            reminder.title = value; reminder.calendar = calendar
-            do { try self.eventStore.save(reminder, commit: true); self.notify?(ServiceText("أُضيف التذكير", "Reminder added").resolved(arabicUI: self.arabicUI)) }
-            catch { self.notify?(error.localizedDescription) }
+            reminder.title = value
+            reminder.calendar = calendar
+            if let dueDate {
+                reminder.dueDateComponents = Calendar.current.dateComponents([.era, .year, .month, .day], from: dueDate)
+            }
+            do {
+                try self.eventStore.save(reminder, commit: true)
+                self.notify?(ServiceText("أُضيف التذكير", "Reminder added").resolved(arabicUI: self.arabicUI))
+                completion?(true)
+            } catch {
+                self.notify?(ServiceText("تعذّرت إضافة التذكير", "Could not add the reminder").resolved(arabicUI: self.arabicUI))
+                completion?(false)
+            }
         }
     }
 

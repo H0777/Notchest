@@ -10,7 +10,7 @@ struct NotchestDisplayOption: Identifiable, Equatable {
 }
 
 enum NotchestTab: String, CaseIterable, Identifiable {
-    case home, developer, tools, focus, clipboard, shelf, notes, settings
+    case home, developer, tools, focus, clipboard, shelf, notes, planner, settings
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -21,6 +21,7 @@ enum NotchestTab: String, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard"
         case .shelf: return "tray"
         case .notes: return "square.and.pencil"
+        case .planner: return "checklist"
         case .settings: return "slider.horizontal.3"
         }
     }
@@ -33,6 +34,7 @@ enum NotchestTab: String, CaseIterable, Identifiable {
         case .clipboard: return arabic ? "الحافظة" : "Clipboard"
         case .shelf: return arabic ? "الملفات" : "Shelf"
         case .notes: return arabic ? "ملاحظات" : "Notes"
+        case .planner: return arabic ? "المهام" : "Tasks"
         case .settings: return arabic ? "الإعدادات" : "Settings"
         }
     }
@@ -66,6 +68,8 @@ struct ShelfItem: Identifiable, Codable {
 @MainActor
 final class AppModel: ObservableObject {
     let developer: DeveloperModel
+    let planner: PlannerModel
+    let projectBookmarks: ProjectBookmarks
     let tools = NativeTools()
     let activity = ActivityCenter()
     let monitor = SystemMonitor()
@@ -101,6 +105,7 @@ final class AppModel: ObservableObject {
     @Published var pinned = false
     @Published var paletteVisible = false
     @Published var paletteQuery = ""
+    @Published var plannerDictationActive = false
     @Published var stopwatchMode = false
     @Published var stopwatchStarted: Date?
     @Published var stopwatchElapsed: TimeInterval = 0
@@ -148,6 +153,8 @@ final class AppModel: ObservableObject {
     init(defaults: UserDefaults = .standard, startServices: Bool = true, developer: DeveloperModel? = nil) {
         self.defaults = defaults
         self.developer = developer ?? DeveloperModel(defaults: defaults)
+        planner = PlannerModel(defaults: defaults)
+        projectBookmarks = ProjectBookmarks(defaults: defaults)
         setupCompleted = defaults.bool(forKey: "setupCompleted.v1")
         workspace = (defaults.data(forKey: "workspace").flatMap { try? JSONDecoder().decode(WorkspacePreferences.self, from: $0) } ?? WorkspacePreferences()).validated()
         selectedDisplayID = defaults.string(forKey: "selectedDisplayID") ?? "auto"
@@ -234,6 +241,20 @@ final class AppModel: ObservableObject {
         now = Date()
         if clock.isRunning { clock.pause(at: now) } else { clock.start(at: now) }
         saveClock()
+    }
+
+    func startFocus(for task: PlannerTask) {
+        if clock.isRunning || (clock.pausedRemaining > 0 && clock.pausedRemaining < clock.duration) || stopwatchStarted != nil {
+            showToast(text("أنهِ الجلسة الحالية قبل بدء جلسة أخرى.", "Finish your current session before starting another."))
+            return
+        }
+        now = Date()
+        stopwatchMode = false
+        clock.reset(minutes: Int(clock.duration / 60))
+        clock.taskID = task.id
+        clock.start(at: now)
+        saveClock()
+        select(.focus)
     }
 
     func resetTimer(minutes: Int? = nil) {

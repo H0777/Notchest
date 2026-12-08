@@ -1,0 +1,346 @@
+import SwiftUI
+
+private typealias PlannerViewState<Value> = SwiftUI.State<Value>
+
+struct PlannerView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject private var planner: PlannerModel
+    @StateObject private var dictation = PlannerDictation()
+    @PlannerViewState private var scope: PlannerScope = .today
+    @PlannerViewState private var title = ""
+    @PlannerViewState private var dueDate: Date?
+    @PlannerViewState private var choosingDate = false
+    @PlannerViewState private var editingID: PlannerTask.ID?
+    @PlannerViewState private var pendingDelete: PlannerTask?
+    @PlannerViewState private var exporting: Set<PlannerTask.ID> = []
+    @FocusState private var titleFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    @Environment(\.notchestMotionEnabled) private var motionEnabled
+
+    init(app: AppModel) {
+        self.app = app
+        planner = app.planner
+    }
+
+    private var calendar: Calendar { .current }
+    private var today: Date { calendar.startOfDay(for: app.now) }
+    private var tasks: [PlannerTask] { planner.visibleTasks(in: scope, at: app.now, calendar: calendar) }
+    private var canSave: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
+    private var canStartFocus: Bool {
+        !app.clock.isRunning && app.stopwatchStarted == nil &&
+            (app.clock.pausedRemaining <= 0 || app.clock.pausedRemaining >= app.clock.duration)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            heading
+            scopeBar
+            if scope != .completed || editingID != nil { composer }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    if tasks.isEmpty {
+                        emptyList
+                    } else if scope == .week {
+                        weekList
+                    } else {
+                        ForEach(tasks, content: taskRow)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 1)
+            }
+            .id(scope)
+        }
+        .animation(reduceMotion || !motionEnabled ? nil : .easeInOut(duration: 0.18), value: scope)
+        .onChange(of: dictation.isListening) { app.plannerDictationActive = $0 }
+        .onDisappear {
+            dictation.cancel()
+            app.plannerDictationActive = false
+        }
+        .confirmationDialog(app.text("حذف المهمة؟", "Delete task?"), isPresented: deletionPresented, presenting: pendingDelete) { task in
+            Button(app.text("حذف", "Delete"), role: .destructive) {
+                if editingID == task.id { resetDraft() }
+                planner.remove(id: task.id)
+                pendingDelete = nil
+            }
+        } message: { task in
+            Text(task.title)
+        }
+    }
+
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(app.text("المهام", "Tasks")).font(.system(size: 24, weight: .semibold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            let todayCount = planner.visibleTasks(in: .today, at: app.now, calendar: calendar).count
+            let completedSince = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+            let weekCount = planner.tasks.count { ($0.completedAt ?? .distantPast) >= completedSince }
+            Text(app.text("مستحقة اليوم أو قبله: \(todayCount)", "\(todayCount) due today or earlier"))
+            Text(app.text("مكتملة خلال ٧ أيام: \(weekCount)", "\(weekCount) done in 7 days"))
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(NotchestPalette.secondary)
+    }
+
+    private var scopeBar: some View {
+        HStack(spacing: 4) {
+            ForEach(PlannerScope.allCases) { item in
+                Button { scope = item } label: {
+                    Label(scopeTitle(item), systemImage: scopeIcon(item))
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .notchestGlass(selected: scope == item, radius: 9, tint: NotchestPalette.mint)
+                }
+                .buttonStyle(NotchestPressStyle())
+                .accessibilityAddTraits(scope == item ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .notchestPanel(cornerRadius: 12)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                TextField(editingID == nil ? app.text("أضف مهمة…", "Add a task…") : app.text("عنوان المهمة", "Task title"), text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .focused($titleFocused)
+                    .onSubmit { if canSave { saveDraft() } }
+                Button {
+                    if dictation.isListening {
+                        dictation.stop()
+                    } else {
+                        dictation.start(arabic: app.arabic) { spokenTitle in
+                            title = spokenTitle
+                            titleFocused = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: dictation.isListening ? "stop.circle.fill" : "mic")
+                        .foregroundStyle(dictation.isListening ? NotchestPalette.coral : NotchestPalette.secondary)
+                        .frame(width: 23, height: 24)
+                }
+                .buttonStyle(NotchestPressStyle())
+                .accessibilityLabel(dictation.isListening ? app.text("إيقاف الإملاء", "Stop dictation") : app.text("إملاء عنوان المهمة", "Dictate task title"))
+                .help(dictation.isListening ? app.text("إيقاف الإملاء", "Stop dictation") : app.text("إملاء عنوان المهمة", "Dictate task title"))
+                dateMenu
+                if editingID != nil {
+                    Button(app.text("إلغاء", "Cancel"), action: resetDraft).buttonStyle(.plain)
+                        .foregroundStyle(NotchestPalette.secondary)
+                }
+                Button(action: saveDraft) {
+                    Text(editingID == nil ? app.text("إضافة", "Add") : app.text("حفظ", "Save"))
+                        .fontWeight(.semibold).padding(.horizontal, 10).padding(.vertical, 5)
+                        .fixedSize()
+                        .foregroundStyle(canSave ? NotchestPalette.ink : NotchestPalette.secondary)
+                        .background(canSave ? NotchestPalette.mint : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(NotchestPressStyle())
+                .disabled(!canSave)
+            }
+            if choosingDate {
+                DatePicker(app.text("موعد المهمة", "Due date"), selection: Binding(
+                    get: { dueDate ?? today },
+                    set: { dueDate = calendar.startOfDay(for: $0) }
+                ), displayedComponents: .date)
+                .datePickerStyle(.field)
+                .controlSize(.small)
+            }
+            if let message = dictation.message {
+                Text(message.resolved(arabicUI: app.arabic)).font(.system(size: 10))
+                    .foregroundStyle(NotchestPalette.secondary)
+            }
+        }
+        .font(.system(size: 11))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .notchestPanel(cornerRadius: 12, tint: NotchestPalette.mint)
+    }
+
+    private var dateMenu: some View {
+        Menu {
+            Button(app.text("بلا موعد", "No date")) { dueDate = nil; choosingDate = false }
+            Button(app.text("اليوم", "Today")) { dueDate = today; choosingDate = false }
+            Button(app.text("غدًا", "Tomorrow")) { dueDate = calendar.date(byAdding: .day, value: 1, to: today); choosingDate = false }
+            Button(app.text("اختيار تاريخ…", "Choose date…")) { dueDate = dueDate ?? today; choosingDate = true }
+        } label: {
+            Label(dueDate.map { displayDate($0) } ?? app.text("بلا موعد", "No date"), systemImage: "calendar")
+                .foregroundStyle(NotchestPalette.secondary)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(app.text("تغيير موعد المهمة", "Change task due date"))
+    }
+
+    @ViewBuilder private var weekList: some View {
+        let cutoff = calendar.date(byAdding: .day, value: 7, to: today) ?? today
+        let upcoming = tasks.filter { ($0.dueDate ?? .distantFuture) < cutoff }
+        let later = tasks.filter { ($0.dueDate ?? .distantFuture) >= cutoff }
+        let grouped = Dictionary(grouping: upcoming) { calendar.startOfDay(for: $0.dueDate ?? today) }
+        ForEach(grouped.keys.sorted(), id: \.self) { day in
+            sectionHeading(displayDate(day))
+            ForEach(grouped[day, default: []], content: taskRow)
+        }
+        if !later.isEmpty {
+            sectionHeading(app.text("لاحقًا", "Later"))
+            ForEach(later, content: taskRow)
+        }
+    }
+
+    private func sectionHeading(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(NotchestPalette.secondary)
+            .padding(.leading, 4).padding(.top, 3)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func taskRow(_ task: PlannerTask) -> some View {
+        let done = task.completedAt != nil
+        let completionLabel = done ? app.text("إعادة فتح المهمة", "Reopen task") : app.text("إكمال المهمة", "Complete task")
+        return HStack(spacing: 8) {
+            Button {
+                planner.setCompleted(!done, id: task.id)
+            } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(done ? NotchestPalette.mint : NotchestPalette.secondary)
+                    .font(.system(size: 15, weight: .medium)).frame(width: 24, height: 24)
+            }
+            .buttonStyle(NotchestPressStyle())
+            .accessibilityLabel(completionLabel)
+            .help(completionLabel)
+            Text(task.title).font(.system(size: 12, weight: .medium))
+                .strikethrough(done)
+                .foregroundStyle(done ? NotchestPalette.secondary : .white)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let date = task.completedAt ?? task.dueDate {
+                let isOverdue = !done && date < today
+                Label(displayDate(date), systemImage: done ? "checkmark" : "calendar")
+                    .font(.system(size: 10))
+                    .foregroundStyle(isOverdue ? NotchestPalette.amber : NotchestPalette.secondary)
+                    .accessibilityLabel(isOverdue ? app.text("متأخرة منذ \(displayDate(date))", "Overdue since \(displayDate(date))") : displayDate(date))
+            }
+            if !done {
+                Button { app.startFocus(for: task) } label: {
+                    Image(systemName: "timer")
+                        .foregroundStyle(canStartFocus ? NotchestPalette.mint : NotchestPalette.secondary.opacity(0.45))
+                        .frame(width: 24, height: 26)
+                }
+                .buttonStyle(NotchestPressStyle())
+                .disabled(!canStartFocus)
+                .accessibilityLabel(app.text("التركيز على المهمة", "Focus on task"))
+                .help(canStartFocus ? app.text("التركيز على المهمة", "Focus on task") :
+                    app.text("أنهِ جلسة التركيز الحالية أولًا.", "Finish the current focus session first."))
+            }
+            Menu {
+                if !done {
+                    Button(app.text("إرسال نسخة إلى تذكيرات Apple", "Send a copy to Apple Reminders")) {
+                        exporting.insert(task.id)
+                        app.tools.addReminder(title: task.title, dueDate: task.dueDate) { _ in
+                            exporting.remove(task.id)
+                        }
+                    }.disabled(exporting.contains(task.id))
+                    Divider()
+                }
+                Button(app.text("تعديل المهمة", "Edit task")) { edit(task) }
+                Button(app.text("حذف المهمة…", "Delete task…"), role: .destructive) { pendingDelete = task }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 18, height: 24)
+                    .foregroundStyle(NotchestPalette.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(app.text("خيارات المهمة", "Task options"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .notchestPanel(cornerRadius: 10, tint: editingID == task.id ? NotchestPalette.mint : nil)
+    }
+
+    private var emptyList: some View {
+        HStack(spacing: 9) {
+            Image(systemName: scopeIcon(scope)).foregroundStyle(NotchestPalette.mint)
+            Text(emptyMessage).foregroundStyle(NotchestPalette.secondary)
+        }
+        .font(.system(size: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .notchestPanel(cornerRadius: 11)
+    }
+
+    private var emptyMessage: String {
+        switch scope {
+        case .today: return app.text("لا توجد مهام مستحقة اليوم.", "Nothing due today.")
+        case .inbox: return app.text("تظهر هنا المهام بلا موعد.", "Tasks without a date appear here.")
+        case .week: return app.text("لا توجد مهام قادمة.", "Nothing scheduled yet.")
+        case .completed: return app.text("تظهر هنا المهام التي أنهيتها.", "Completed tasks appear here.")
+        }
+    }
+
+    private func scopeTitle(_ scope: PlannerScope) -> String {
+        switch scope {
+        case .today: return app.text("اليوم", "Today")
+        case .inbox: return app.text("الواردة", "Inbox")
+        case .week: return app.text("الأسبوع", "Week")
+        case .completed: return app.text("المكتملة", "Done")
+        }
+    }
+
+    private func scopeIcon(_ scope: PlannerScope) -> String {
+        switch scope {
+        case .today: return "sun.max"
+        case .inbox: return "tray"
+        case .week: return "calendar"
+        case .completed: return "checkmark.circle"
+        }
+    }
+
+    private var deletionPresented: Binding<Bool> {
+        Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+    }
+
+    private func displayDate(_ date: Date) -> String {
+        if calendar.isDate(date, inSameDayAs: today) { return app.text("اليوم", "Today") }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+           calendar.isDate(date, inSameDayAs: tomorrow) { return app.text("غدًا", "Tomorrow") }
+        return date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+    }
+
+    private func edit(_ task: PlannerTask) {
+        editingID = task.id
+        title = task.title
+        dueDate = task.dueDate
+        choosingDate = false
+        titleFocused = true
+    }
+
+    private func saveDraft() {
+        guard canSave else { return }
+        if let editingID {
+            guard planner.update(id: editingID, title: title, dueDate: dueDate) else { return }
+            if scope == .completed { resetDraft(); return }
+        } else {
+            guard planner.add(title: title, dueDate: dueDate) != nil else { return }
+        }
+        if let dueDate {
+            scope = calendar.startOfDay(for: dueDate) <= today ? .today : .week
+        } else {
+            scope = .inbox
+        }
+        resetDraft()
+    }
+
+    private func resetDraft() {
+        dictation.cancel()
+        title = ""
+        dueDate = nil
+        choosingDate = false
+        editingID = nil
+    }
+}

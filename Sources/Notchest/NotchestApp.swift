@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var eventMonitor: Any?
     private var outsideClickMonitor: Any?
     private var presentedExpanded = false
+    private var compactHovering = false
     private var trackingMenus = Set<ObjectIdentifier>()
     private var hotKey: EventHotKeyRef?
     private var paletteHotKey: EventHotKeyRef?
@@ -85,12 +86,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.store(in: &subscriptions)
         // Recover missed tracking-area exits after resizes or modal interactions using the existing clock.
         model.$now.dropFirst().sink { [weak self] _ in
-            guard let self, self.model.expanded || self.pointerPolicy.needsCompactTracking else { return }
+            guard let self, self.model.expanded || self.compactHovering || self.pointerPolicy.needsCompactTracking else { return }
             self.reconcilePointer()
         }.store(in: &subscriptions)
         model.$islandPreferences.removeDuplicates().dropFirst().sink { [weak self] _ in
             // Sliders track the pointer directly; animating every intermediate value adds lag.
-            DispatchQueue.main.async { self?.resizePanel(animate: false) }
+            DispatchQueue.main.async {
+                self?.resizePanel(animate: false)
+                self?.reconcilePointer()
+            }
         }.store(in: &subscriptions)
         model.$selectedDisplayID.removeDuplicates().dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.selectScreenAndResize() }
@@ -102,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }.store(in: &subscriptions)
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(accessibilityDisplayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(menuBegan(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(menuEnded(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
@@ -127,8 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 else { self.model.expanded = false }
                 return nil
             }
-            if event.modifierFlags.contains(.command), let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...7).contains(digit) {
-                self.model.select(NotchestTab.allCases[digit - 1]); return nil
+            if event.modifierFlags.contains(.command), let digit = Int(event.charactersIgnoringModifiers ?? ""), digit > 0 {
+                let tabs = NotchestTab.allCases.filter { $0 != .settings }
+                if digit <= tabs.count { self.model.select(tabs[digit - 1]); return nil }
             }
             return event
         }
@@ -184,7 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func selectScreenAndResize() {
         chooseScreen()
         measureScreen()
+        compactHovering = false
         resizePanel(animate: false)
+        reconcilePointer()
     }
 
     private func updateRootView() {
@@ -206,25 +214,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.contentView = background
     }
 
-    private func resizePanel(animate: Bool = true, expanded newState: Bool? = nil) {
+    private var motionAllowed: Bool {
+        model.islandPreferences.motionEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func resizePanel(animate: Bool = true, expanded newState: Bool? = nil, hoverOnly: Bool = false) {
         guard screen != nil, let panel else { return }
         let expanded = newState ?? model.expanded
         let preferences = model.islandPreferences
         backdrop?.configureCornerRadii(compactHeight: model.display.size(preferences: preferences, expanded: false).height,
                                        expandedHeight: model.display.size(preferences: preferences, expanded: true).height)
-        let frame = model.display.windowFrame(preferences: preferences, expanded: expanded)
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !model.islandPreferences.motionEnabled
-        let duration = expanded ? preferences.motion.openDuration : preferences.motion.closeDuration
-        frameAnimator.setFrame(frame, of: panel, duration: animate && !reduced ? duration : 0, expanded: expanded)
+        let frame = !expanded && compactHovering && motionAllowed
+            ? model.display.compactHoverFrame(preferences: preferences)
+            : model.display.windowFrame(preferences: preferences, expanded: expanded)
+        let motion = preferences.motion
+        let shortHover = hoverOnly && panel.frame.height <= frame.height + 1
+        let duration = expanded ? motion.openDuration : motion.closeDuration * (shortHover ? 0.55 : 1)
+        frameAnimator.setFrame(frame, of: panel, duration: animate && motionAllowed ? duration : 0, expanded: expanded)
     }
 
     private func pointerInside(expanded: Bool) -> Bool {
-        // While collapsing, only the final header can trigger another hover-open.
-        let frame = expanded ? panel.frame : model.display.windowFrame(preferences: model.islandPreferences, expanded: false)
+        let frame: CGRect
+        if expanded { frame = panel.frame }
+        else if compactHovering && motionAllowed { frame = model.display.compactHoverFrame(preferences: model.islandPreferences) }
+        // The closing panel's visible area must not count as a fresh hover.
+        else { frame = model.display.windowFrame(preferences: model.islandPreferences, expanded: false) }
         return frame.contains(NSEvent.mouseLocation)
     }
 
     private func presentationChanged(expanded: Bool) {
+        compactHovering = false
         pointerPolicy.transitioned(expanded: expanded, inside: pointerInside(expanded: expanded), now: ProcessInfo.processInfo.systemUptime)
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor); self.outsideClickMonitor = nil }
         if expanded {
@@ -252,12 +271,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func reconcilePointer() {
         guard let panel, panel.isVisible else { return }
         let expanded = model.expanded
-        let hold = model.pinned || model.showingSetup || model.dropTargeted || interactingWithDialogOrMenu || editing || NSEvent.pressedMouseButtons != 0
-        let action = pointerPolicy.evaluate(expanded: expanded, inside: pointerInside(expanded: expanded),
-                                            hoverEnabled: model.hoverEnabled && !interactingWithDialogOrMenu && NSEvent.pressedMouseButtons == 0,
+        let inside = pointerInside(expanded: expanded)
+        let available = !interactingWithDialogOrMenu && NSEvent.pressedMouseButtons == 0
+        let hold = model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive || !available || editing
+        let action = pointerPolicy.evaluate(expanded: expanded, inside: inside,
+                                            hoverEnabled: model.hoverEnabled && available,
                                             holdOpen: hold, now: ProcessInfo.processInfo.systemUptime)
-        if let action { model.expanded = action == .open }
-        else { schedulePointerCheck() }
+        if let action {
+            model.expanded = action == .open
+        } else {
+            if !expanded && !presentedExpanded {
+                let shouldPreview = inside && available && motionAllowed && !pointerPolicy.waitingForExit
+                if compactHovering != shouldPreview {
+                    compactHovering = shouldPreview
+                    resizePanel(hoverOnly: true)
+                }
+            }
+            schedulePointerCheck()
+        }
     }
 
     private func schedulePointerCheck() {
@@ -375,6 +406,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         selectScreenAndResize()
     }
 
+    @objc private func accessibilityDisplayChanged() {
+        if !motionAllowed {
+            compactHovering = false
+            resizePanel(animate: false)
+        }
+        reconcilePointer()
+    }
+
     @objc private func openIsland() { model.expanded = true; panel.makeKeyAndOrderFront(nil) }
     @objc private func openSettings() { model.select(.settings); panel.makeKeyAndOrderFront(nil) }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -398,6 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let paletteHotKey { UnregisterEventHotKey(paletteHotKey) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
     }
 }

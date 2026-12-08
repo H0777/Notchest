@@ -39,6 +39,7 @@ enum NotchestPalette {
         case .clipboard: return mint
         case .shelf: return amber
         case .notes: return rose
+        case .planner: return mint
         case .settings: return notchestAccent
         }
     }

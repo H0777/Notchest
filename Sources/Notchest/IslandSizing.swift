@@ -78,6 +78,14 @@ struct IslandDisplay: Equatable {
         let size = size(preferences: preferences, expanded: expanded)
         return CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
     }
+
+    func compactHoverFrame(preferences: IslandPreferences) -> CGRect {
+        let compact = windowFrame(preferences: preferences, expanded: false)
+        let availableWidth = size(preferences: preferences, expanded: true).width
+        // Keep the camera and contents aligned while widening the grab area.
+        let extra = min(24, max(0, availableWidth - compact.width))
+        return compact.insetBy(dx: -extra / 2, dy: 0)
+    }
 }
 
 /// Screen-attached shoulders and rounded lower corners, shared by SwiftUI and the AppKit backdrop.

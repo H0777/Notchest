@@ -5,7 +5,7 @@ struct IslandPointerPolicy {
     enum Action { case open, close }
 
     private(set) var deadline: TimeInterval?
-    private var waitingForExit = false
+    private(set) var waitingForExit = false
     var needsCompactTracking: Bool { waitingForExit || deadline != nil }
 
     mutating func transitioned(expanded: Bool, inside: Bool, now: TimeInterval) {

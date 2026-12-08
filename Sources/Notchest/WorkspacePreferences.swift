@@ -1,7 +1,7 @@
 import Foundation
 
 enum HomeCard: String, Codable, CaseIterable, Identifiable {
-    case usage, activity, code, focus, clipboard, shelf, notes, awake
+    case usage, activity, code, focus, clipboard, shelf, notes, awake, planner
     var id: String { rawValue }
     func title(_ ar: Bool) -> String {
         switch self {
@@ -13,6 +13,7 @@ enum HomeCard: String, Codable, CaseIterable, Identifiable {
         case .shelf: return ar ? "الملفات" : "File shelf"
         case .notes: return ar ? "الملاحظات" : "Notes"
         case .awake: return ar ? "إبقاء الجهاز مستيقظاً" : "Keep awake"
+        case .planner: return ar ? "المهام" : "Tasks"
         }
     }
 }
@@ -23,8 +24,8 @@ enum WorkspacePreset: String, CaseIterable, Identifiable {
     var cards: [HomeCard] {
         switch self {
         case .developer: return [.usage, .activity, .code, .focus]
-        case .focus: return [.focus, .notes, .awake, .shelf]
-        case .everyday: return [.clipboard, .shelf, .focus, .notes]
+        case .focus: return [.planner, .focus, .notes, .awake]
+        case .everyday: return [.planner, .clipboard, .shelf, .notes]
         }
     }
     func title(_ ar: Bool) -> String {

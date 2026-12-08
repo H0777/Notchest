@@ -38,6 +38,13 @@ Quickly toggling the island used to make the window jump and the cards shift. Yo
 
 [Release notes and downloads for 0.7.3](https://github.com/H0777/Notchest/releases/tag/v0.7.3)
 
+### Planner and motion preview
+
+- **Tasks** keeps an Inbox, today's work, the week ahead, and completed tasks. Set a date, start a focus session for a task, or send it to Apple Reminders.
+- **Dictate a task** fills a draft using on-device speech recognition when the selected language is available on your Mac. Review the draft before adding it.
+- **Tools** includes bookmarks, a library of screenshots taken in Notchest, and Join buttons for supported meeting links in Apple Calendar events.
+- The collapsed notch widens slightly on hover. Expanded pages ease into place. Both follow the app's motion preference and macOS Reduce Motion.
+
 [![Notchest overview — actual running interface with illustrative documentation data](site/assets/screenshots/overview.jpg)](https://h0777.github.io/Notchest/#features)
 
 *An actual app capture. Documentation screenshots use labeled sample data;

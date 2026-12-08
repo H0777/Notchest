@@ -10,9 +10,9 @@ struct IslandFrameTransition {
         guard progress > 0 else { return start }
         guard progress < 1 else { return target }
         let t = progress
-        let amount = expanded
-            ? 1 - (1 - t) * (1 - t) * (1 - t)
-            : t * t * (3 - 2 * t)
+        // Open with a soft start and a longer settle, including after quick reversals.
+        let remaining = 1 - t
+        let amount = expanded ? 1 - remaining * remaining * remaining * (1 + 3 * t) : t * t * (3 - 2 * t)
         func blend(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * amount }
 
         let width = blend(start.width, target.width)

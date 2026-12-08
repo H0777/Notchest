@@ -10,7 +10,7 @@ struct ToolsView: View {
         VStack(spacing: 11) {
             HStack(spacing: 7) {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 7) {
-                ForEach(["system", "media", "files", "daily", "weather", "translate", "stocks"], id: \.self) { section in
+                ForEach(["system", "media", "files", "captures", "daily", "bookmarks", "weather", "translate", "stocks"], id: \.self) { section in
                     Button { tools.section = section } label: {
                         Text(title(section)).font(.system(size: 11, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 7)
                             .foregroundStyle(tools.section == section ? .white : .white.opacity(0.65))
@@ -27,6 +27,8 @@ struct ToolsView: View {
                     case "system": system
                     case "media": media
                     case "files": files
+                    case "captures": CaptureLibraryView(app: app, tools: tools)
+                    case "bookmarks": ProjectBookmarksView(app: app, bookmarks: app.projectBookmarks)
                     case "weather": WeatherView(app: app, weather: app.weather)
                     case "translate":
                         if #available(macOS 15, *) { TranslationView(app: app) }
@@ -190,9 +192,29 @@ struct ToolsView: View {
                     Button(app.text("تشغيل", "Run")) { tools.runShortcut() }.buttonStyle(.plain).foregroundStyle(notchestAccent).font(.system(size: 11))
                 }
             }
-            ForEach(Array(tools.calendarLines.enumerated()), id: \.offset) { _, line in
-                HStack { Image(systemName: "circle.fill").font(.system(size: 4)).foregroundStyle(notchestAccent); Text(line).font(.system(size: 11)); Spacer() }
-                    .padding(9).notchestPanel(cornerRadius: 8)
+            ForEach(tools.calendarItems) { event in
+                HStack(spacing: 9) {
+                    Image(systemName: "calendar").foregroundStyle(notchestAccent)
+                    Text(event.allDay ? app.text("طوال اليوم", "All day") : event.time.formatted(date: .omitted, time: .shortened))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                    Text(event.title.isEmpty ? app.text("حدث", "Event") : event.title).lineLimit(1)
+                    Spacer()
+                    if let url = event.meetingURL {
+                        Button {
+                            if !NSWorkspace.shared.open(url) {
+                                app.showToast(app.text("تعذّر فتح رابط الاجتماع.", "Could not open the meeting link."))
+                            }
+                        } label: {
+                            Label(app.text("انضمام", "Join"), systemImage: "video")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(notchestAccent)
+                        .help(url.host ?? url.absoluteString)
+                    }
+                }
+                .font(.system(size: 11))
+                .padding(10)
+                .notchestPanel(cornerRadius: 8)
             }
         }
     }
@@ -231,6 +253,8 @@ struct ToolsView: View {
         case "system": return app.text("النظام والصوت", "System & audio")
         case "media": return app.text("الوسائط", "Media")
         case "files": return app.text("الصور والملفات", "Images & files")
+        case "captures": return app.text("لقطات الشاشة", "Captures")
+        case "bookmarks": return app.text("الروابط المحفوظة", "Bookmarks")
         case "weather": return app.text("الطقس", "Weather")
         case "translate": return app.text("الترجمة", "Translate")
         case "stocks": return app.text("الأسهم", "Stocks")

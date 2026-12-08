@@ -17,6 +17,8 @@ struct CommandPalette: View {
             Action(id: app.text("الصور ولقطات الشاشة وOCR", "Images, screen capture & OCR"), icon: "text.viewfinder", run: { app.tools.section = "files"; app.select(.tools) }),
             Action(id: app.text("الصوت والميكروفون والنظام", "Audio, microphone & system"), icon: "speaker.wave.2", run: { app.tools.section = "system"; app.select(.tools) }),
             Action(id: app.text("التقويم والتذكيرات والحاسبة", "Calendar, reminders & calculator"), icon: "calendar", run: { app.tools.section = "daily"; app.select(.tools) }),
+            Action(id: app.text("الروابط المحفوظة", "Bookmarks"), icon: "bookmark", run: { app.tools.section = "bookmarks"; app.select(.tools) }),
+            Action(id: app.text("اللقطات المحفوظة", "Saved captures"), icon: "photo.on.rectangle", run: { app.tools.section = "captures"; app.select(.tools) }),
             Action(id: app.text("ساعة الإيقاف", "Stopwatch"), icon: "stopwatch", run: { app.stopwatchMode = true; app.select(.focus) })
         ]
         return list.filter { app.paletteQuery.isEmpty || $0.id.localizedCaseInsensitiveContains(app.paletteQuery) }

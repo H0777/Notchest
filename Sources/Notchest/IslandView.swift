@@ -9,6 +9,7 @@ struct IslandView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var developer: DeveloperModel
     @ObservedObject private var activities: ActivityCenter
+    @ObservedObject private var planner: PlannerModel
     let onHover: (Bool) -> Void
     let activate: () -> Void
     private var search: String { model.clipboardSearch }
@@ -31,6 +32,7 @@ struct IslandView: View {
         self.model = model
         self.developer = model.developer
         self.activities = model.activity
+        self.planner = model.planner
         self.onHover = onHover
         self.activate = activate
     }
@@ -47,7 +49,10 @@ struct IslandView: View {
                     ZStack {
                         if model.expanded {
                             expandedPage
-                                .transition(.opacity)
+                                .transition(motionAllowed ? .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: -7)),
+                                    removal: .opacity
+                                ) : .identity)
                         }
                     }
                     .frame(width: expanded.width, height: max(0, expanded.height - compact.height))
@@ -179,9 +184,11 @@ struct IslandView: View {
         HStack(spacing: 5) {
             ForEach(NotchestTab.allCases.filter { $0 != .settings }) { tab in
                 Button { model.select(tab) } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         Image(systemName: tab.icon).font(.system(size: 12))
                         Text(tab.title(model.arabic)).font(.system(size: 12, weight: model.tab == tab ? .semibold : .regular))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
                     .foregroundStyle(model.tab == tab ? .white : .white.opacity(0.7))
@@ -196,7 +203,7 @@ struct IslandView: View {
                     .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
             }
         }.padding(5).notchestPanel(cornerRadius: 22)
-            .animation(motionAllowed ? .spring(response: model.islandPreferences.motion.openDuration, dampingFraction: 0.84) : nil, value: model.tab)
+            .animation(navigationAnimation, value: model.tab)
     }
 
     @ViewBuilder private var content: some View {
@@ -211,6 +218,7 @@ struct IslandView: View {
         case .clipboard: clipboard
         case .shelf: shelf
         case .notes: notes
+        case .planner: PlannerView(app: model)
         case .settings: IslandSettingsView(model: model)
         }
         }
@@ -249,6 +257,10 @@ struct IslandView: View {
         case .shelf: dashboardCard(icon: "tray", title: model.text("رفّ الملفات", "A place for your files"), value: model.text("\(model.shelf.count) ملفات في متناولك", "\(model.shelf.count) items within reach"), color: NotchestPalette.amber) { model.tab = .shelf }
         case .notes: dashboardCard(icon: "square.and.pencil", title: model.text("ملاحظاتك", "Your notes"), value: model.note.isEmpty ? model.text("فكرة تستحق الحفظ", "A place for your next idea") : String(model.note.prefix(40)), color: NotchestPalette.rose) { model.tab = .notes }
         case .awake: dashboardCard(icon: "cup.and.saucer", title: model.text("إبقاء الجهاز مستيقظًا", "Keep Mac awake"), value: model.awake ? model.text("مفعّل لمدة ساعة", "On for one hour") : model.text("جاهز لجلسة طويلة", "For the longer sessions"), color: NotchestPalette.rose) { model.toggleAwake() }
+        case .planner:
+            let count = planner.visibleTasks(in: .today, at: model.now).count
+            dashboardCard(icon: "checklist", title: model.text("مهام اليوم", "Today's tasks"),
+                          value: count == 0 ? model.text("أضف مهمة", "Add a task") : model.text("\(count) مهام مفتوحة", "\(count) open tasks"), color: NotchestPalette.mint) { model.select(.planner) }
         }
     }
 
@@ -288,9 +300,10 @@ struct IslandView: View {
             }.frame(width: 205, height: 205)
             VStack(alignment: .leading, spacing: 15) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(model.text("شيء واحد في كل مرة.", "One thing at a time."))
+                    Text(currentFocusTask?.title ?? model.text("شيء واحد في كل مرة.", "One thing at a time."))
                         .font(.system(size: 19, weight: .semibold, design: .rounded))
-                    Text(model.text("اختر وقتًا، ودع الباقي ينتظر.", "Pick a time. Let the rest wait."))
+                        .lineLimit(2)
+                    Text(focusSubtitle)
                         .font(.system(size: 11)).foregroundStyle(notchestMuted)
                 }
                 Button(model.stopwatchMode ? model.text("العودة للمؤقّت", "Switch to countdown") : model.text("استخدام ساعة الإيقاف", "Switch to stopwatch")) { model.stopwatchMode.toggle() }
@@ -311,10 +324,26 @@ struct IslandView: View {
                     accentButton(model.focusIsRunning ? model.text("إيقاف مؤقّت", "Pause session") : model.text("ابدأ الجلسة", "Start session"), icon: model.focusIsRunning ? "pause.fill" : "play.fill") { if model.stopwatchMode { model.toggleStopwatch() } else { model.toggleTimer() } }
                     iconButton("arrow.counterclockwise", label: model.text("إعادة ضبط المؤقّت", "Reset timer")) { if model.stopwatchMode { model.resetStopwatch() } else { model.resetTimer() } }
                 }
+                if let task = currentFocusTask, task.completedAt == nil {
+                    Button(model.text("إكمال المهمة", "Complete task")) {
+                        planner.setCompleted(true, id: task.id)
+                    }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(notchestAccent)
+                }
                 Text(model.text("\(model.sessions) جلسات مكتملة", "\(model.sessions) sessions completed"))
                     .font(.system(size: 10)).foregroundStyle(notchestMuted)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.frame(maxHeight: .infinity).padding(.horizontal, 8)
+    }
+
+    private var currentFocusTask: PlannerTask? {
+        guard !model.stopwatchMode, let taskID = model.clock.taskID else { return nil }
+        return planner.tasks.first(where: { $0.id == taskID })
+    }
+
+    private var focusSubtitle: String {
+        guard let task = currentFocusTask else { return model.text("اختر وقتًا، ودع الباقي ينتظر.", "Pick a time. Let the rest wait.") }
+        return task.completedAt == nil ? model.text("جلسة تركيز لهذه المهمة", "Focusing on this task")
+            : model.text("اكتملت المهمة", "Task completed")
     }
 
     private var clipboard: some View {
