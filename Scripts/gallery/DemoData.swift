@@ -15,6 +15,7 @@ import Foundation
         defaults.set(false, forKey: "aiLiveAutoRefresh")
         defaults.set(false, forKey: "automaticUpdateChecks")
         defaults.set(false, forKey: "watchProjectActions")
+        defaults.removeObject(forKey: "plannerTasks.v1")
         let dev = DeveloperModel(scanUsage: { provider, _ in GalleryDemo.usageFixture(provider) }, fetchLive: {
             CodexLiveSnapshot(primary: UsageWindow(usedPercent: 28, minutes: 300, resetsAt: Date().addingTimeInterval(3600)), secondary: UsageWindow(usedPercent: 42, minutes: 10080, resetsAt: Date().addingTimeInterval(86400)), lifetimeTokens: nil, fetchedAt: Date())
         })
@@ -71,6 +72,16 @@ import Foundation
         app.tools.selectedShortcut = app.tools.shortcutNames[0]
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)
+        app.planner.add(title: "Review the release notes", dueDate: today)
+        app.planner.add(title: "Verify the installer links", dueDate: yesterday)
+        app.planner.add(title: "Draft the project walkthrough", dueDate: tomorrow)
+        app.planner.add(title: "Plan the next design review", dueDate: tomorrow)
+        app.planner.add(title: "Collect feedback for the next update")
+        if let finished = app.planner.add(title: "Prepare the launch checklist", dueDate: today) {
+            app.planner.setCompleted(true, id: finished.id)
+        }
         app.tools.calendarItems = [
             CalendarItem(title: "Example design review", time: today.addingTimeInterval(36_000), allDay: false, meetingURL: nil),
             CalendarItem(title: "Example project planning", time: today.addingTimeInterval(52_200), allDay: false, meetingURL: nil)

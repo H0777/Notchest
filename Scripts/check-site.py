@@ -19,7 +19,7 @@ class Page(HTMLParser):
 # assert inside build-site.py fails this run if the rendered pages are stale.
 sys.argv=[str(ROOT/'Scripts/build-site.py'),'--check']
 runpy.run_path(sys.argv[0],run_name='__main__')
-features=json.loads((SITE/'features.json').read_text()); assert len(features)==39
+features=json.loads((SITE/'features.json').read_text()); assert len(features)==41
 assert len({f['id'] for f in features})==len(features)
 for f in features:
  for k in ('title','title_ar','description','description_ar','note','note_ar'): assert f[k].strip(),(f['id'],k)

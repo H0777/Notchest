@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://h0777.github.io/Notchest/">Explore the app</a> ·
   <a href="https://github.com/H0777/Notchest/releases/latest">Download for Mac</a> ·
-  <a href="https://h0777.github.io/Notchest/#features">39-feature gallery</a> ·
+  <a href="https://h0777.github.io/Notchest/#features">Feature gallery</a> ·
   <a href="README.ar.md">العربية</a>
 </p>
 
@@ -28,36 +28,45 @@ Notchest opens a small island at the top of your display. Start a focus session,
 open a terminal, catch a thought, or check your tools — then collapse it and
 carry on. Aurora colors and native system materials keep it at home on your Mac.
 
-## Notch motion in 0.7.3
-
-Quickly toggling the island used to make the window jump and the cards shift. You can now reverse the animation midway. It continues from the size you see, with the top edge anchored and the text in place. This release also fixes the island sometimes staying open after the pointer left Settings or another tab.
-
-- **If the island stays open**, check the pin in its header. Unpin it and click outside to collapse it. Moving the pointer away keeps the island open while you type or use a file picker. Finish or cancel the picker before dismissing the island.
-- **To reopen by hovering after a manual collapse**, move the pointer off the compact header and back onto it. Check **Open on hover** in Settings, or click the header to open it directly.
-- **To adjust the animation**, open **Settings → Motion & transitions** and choose a motion speed. The app respects the macOS **Reduce Motion** setting.
-
-[Release notes and downloads for 0.7.3](https://github.com/H0777/Notchest/releases/tag/v0.7.3)
-
 ## What's new in 0.8.0
 
-- **Tasks** keeps an Inbox, today's work, the week ahead, and completed tasks. Set a date, start a focus session for a task, or send a copy to Apple Reminders. Press `⌘8` while the panel is active to open Tasks.
-- **Dictate a task** fills a draft using on-device speech recognition when the selected language is available on your Mac. Review the draft before adding it.
-- **Tools** includes bookmarks, a library of screenshots taken in Notchest, and Join buttons for supported meeting links in Apple Calendar events.
-- The glass interface gives the overview, usage figures, and task dates more space. The compact notch widens slightly on hover, and content appears as the window expands. Both follow the app's motion preference and macOS Reduce Motion.
+### Redesigned glass overview
 
+![Notchest 0.8.0 overview with the date, time, and four glass cards](site/assets/screenshots/overview.jpg)
+
+The date and time sit above cards for AI usage, project activity, developer tools,
+and focus. The selected tab follows the interface direction in English and
+Arabic, and Settings shows the current glass transparency percentage.
+
+### Task planner · Today
+
+![Notchest Tasks with Today selected, showing the task composer and scheduled items](site/assets/screenshots/planner-today.jpg)
+
+**Today** shows tasks due today or earlier, with the due date beneath each title.
+Use the timer icon to start a focus session, then mark the task complete from
+Focus. Open Tasks with `⌘8` while the panel is active.
+
+### Task planner · Week
+
+![Notchest Tasks with Week selected and upcoming tasks grouped by date](site/assets/screenshots/planner-week.jpg)
+
+**Week** groups scheduled tasks by day and puts later dates under **Later**.
+Undated tasks go to **Inbox**, and finished tasks appear in **Done**. The task
+menu can send a copy to Apple Reminders. You can also dictate a task draft when
+on-device speech recognition supports your language.
+
+- **Smoother motion.** The compact notch widens slightly on hover. If you
+  change direction while it is opening or closing, the window continues from
+  its current size. The content and glass move together. The app respects
+  macOS Reduce Motion.
+- **More in Tools.** Save web bookmarks, browse screenshots taken in Notchest,
+  and join supported meetings from Apple Calendar events.
+
+These screenshots show the running app with sample tasks and usage data. Open
+the latest successful `main` run in **CI** to see the images in **Summary** or
+download the full `notchest-feature-gallery` ZIP under **Artifacts**.
+[GitHub Actions](https://github.com/H0777/Notchest/actions/workflows/ci.yml?query=branch%3Amain) ·
 [Release notes and downloads for 0.8.0](https://github.com/H0777/Notchest/releases/tag/v0.8.0)
-
-[![Notchest overview — actual running interface with illustrative documentation data](site/assets/screenshots/overview.jpg)](https://h0777.github.io/Notchest/#features)
-
-*An actual app capture. Documentation screenshots use labeled sample data;
-account usage, system readings, notes, music, and task events are illustrative.*
-
-Download the feature screenshots from the **notchest-feature-gallery** artifact
-in a [GitHub Actions CI run](https://github.com/H0777/Notchest/actions/workflows/ci.yml).
-
-![Glass and transparency controls in the current Notchest interface](site/assets/screenshots/settings.jpg)
-
-*Adjust transparency and rearrange the overview cards in Settings.*
 
 ## See what is inside
 
@@ -72,11 +81,11 @@ in a [GitHub Actions CI run](https://github.com/H0777/Notchest/actions/workflows
   </tr>
 </table>
 
-**[Explore all 39 features, with screenshots and setup notes →](https://h0777.github.io/Notchest/#features)**
+**[Explore the features, with screenshots and setup notes →](https://h0777.github.io/Notchest/#features)**
 
 | Space | What you get |
 | --- | --- |
-| Everyday | Focus timer, stopwatch, autosaved notes, opt-in clipboard, file and app shelf, keep-awake session |
+| Everyday | Task planner, focus timer, stopwatch, autosaved notes, opt-in clipboard, file and app shelf, keep-awake session |
 | Developer | SwiftTerm terminal, command runner, JSON, Base64, URL encoding, hashes, UUID, time, regex, Git, GitHub PRs, snippets, local activity API |
 | AI usage | Local Codex/Claude statistics and on-demand live Codex limits; source and update time stay visible |
 | Notifications (opt-in) | System notifications for focus completion, new downloads, connected drives, and stock alerts — app-local events via the standard macOS center |
@@ -96,6 +105,16 @@ statistics update after the provider writes usage records.
 Connected features have setup requirements. The [feature guide](https://h0777.github.io/Notchest/guide.html)
 and [status tracker](FEATURES.md) distinguish what is implemented, what needs permission,
 and what remains on the roadmap.
+
+## Notch motion in 0.7.3
+
+Quickly toggling the island used to make the window jump and the cards shift. You can now reverse the animation midway. It continues from the size you see, with the top edge anchored and the text in place. This release also fixes the island sometimes staying open after the pointer left Settings or another tab.
+
+- **If the island stays open**, check the pin in its header. Unpin it and click outside to collapse it. Moving the pointer away keeps the island open while you type or use a file picker. Finish or cancel the picker before dismissing the island.
+- **To reopen by hovering after a manual collapse**, move the pointer off the compact header and back onto it. Check **Open on hover** in Settings, or click the header to open it directly.
+- **To adjust the animation**, open **Settings → Motion & transitions** and choose a motion speed. The app respects the macOS **Reduce Motion** setting.
+
+[Release notes and downloads for 0.7.3](https://github.com/H0777/Notchest/releases/tag/v0.7.3)
 
 ## Download
 
@@ -134,7 +153,7 @@ packaging run installs pinned Python 3.9+ tools in `.build/dmg-tools`; see the
 
 ## Documentation
 
-- [Feature gallery](https://h0777.github.io/Notchest/#features) — 25 app captures covering 39 features.
+- Browse app captures and setup notes in the [feature gallery](https://h0777.github.io/Notchest/#features).
 - [Setup guide](https://h0777.github.io/Notchest/guide.html) · [الدليل العربي](https://h0777.github.io/Notchest/guide-ar.html).
 - [Roadmap](ROADMAP.md) · [Feature status](FEATURES.md).
 - [Changelog](CHANGELOG.md) · [Brand assets](Brand/README.md) · [Screenshot provenance](Brand/GALLERY.md).
