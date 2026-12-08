@@ -279,8 +279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let expanded = model.expanded
         let inside = pointerInside(expanded: expanded)
         let available = !interactingWithDialogOrMenu && NSEvent.pressedMouseButtons == 0
+        let composingText = panel.isKeyWindow && (panel.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
         let hold = model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive || !available
-            || focusedTextEditor?.hasMarkedText() == true
+            || composingText
         let action = pointerPolicy.evaluate(expanded: expanded, inside: inside,
                                             hoverEnabled: model.hoverEnabled && available,
                                             holdOpen: hold, editorFocused: editorHasFocus, now: ProcessInfo.processInfo.systemUptime)
