@@ -17,6 +17,7 @@ struct PlannerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     @Environment(\.notchestMotionEnabled) private var motionEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
     private var animate: Bool { motionEnabled && !reduceMotion }
 
     init(app: AppModel) {
@@ -40,7 +41,7 @@ struct PlannerView: View {
             if scope != .completed || editingID != nil { composer }
             ZStack(alignment: .top) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 7) {
+                    LazyVStack(alignment: .leading, spacing: 5) {
                         if tasks.isEmpty {
                             emptyList
                         } else if scope == .week {
@@ -82,47 +83,68 @@ struct PlannerView: View {
     }
 
     private var heading: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(app.text("المهام", "Tasks")).font(.system(size: 24, weight: .semibold, design: .rounded))
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(app.text("المهام", "Tasks")).font(.system(size: 23, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
             let todayCount = planner.visibleTasks(in: .today, at: app.now, calendar: calendar).count
             let completedSince = calendar.date(byAdding: .day, value: -6, to: today) ?? today
             let weekCount = planner.tasks.count { ($0.completedAt ?? .distantPast) >= completedSince }
-            Text(app.text("مستحقة اليوم أو قبله: \(todayCount)", "\(todayCount) due today or earlier"))
-            Text(app.text("مكتملة خلال ٧ أيام: \(weekCount)", "\(weekCount) done in 7 days"))
+            HStack(spacing: 12) {
+                Text(app.text("\(todayCount) مستحقة", "\(todayCount) due"))
+                    .accessibilityLabel(app.text("\(todayCount) مستحقة اليوم أو قبله", "\(todayCount) due today or earlier"))
+                Text(app.text("\(weekCount) مكتملة خلال ٧ أيام", "\(weekCount) done in 7 days"))
+            }
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(NotchestPalette.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
-        .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(NotchestPalette.secondary)
     }
 
     private var scopeBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(PlannerScope.allCases) { item in
+                let selected = item == scope
                 Button { scope = item } label: {
-                    Label(scopeTitle(item), systemImage: scopeIcon(item))
-                        .font(.system(size: 11, weight: .medium))
+                    HStack(spacing: 5) {
+                        Image(systemName: scopeIcon(item))
+                        Text(scopeTitle(item))
+                    }
+                        .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .notchestGlass(selected: scope == item, radius: 9, tint: NotchestPalette.mint)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(selected ? .white : NotchestPalette.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 29)
+                        .background {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(selected ? NotchestPalette.mint.opacity(contrast == .increased ? 0.36 : 0.18) : .clear)
+                        }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(NotchestPressStyle())
-                .accessibilityAddTraits(scope == item ? .isSelected : [])
+                .accessibilityLabel(scopeTitle(item))
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(4)
         .notchestPanel(cornerRadius: 12)
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: editingID == nil ? "plus.circle" : "pencil.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(titleFocused ? NotchestPalette.mint : NotchestPalette.secondary)
+                    .accessibilityHidden(true)
                 TextField(editingID == nil ? app.text("أضف مهمة…", "Add a task…") : app.text("عنوان المهمة", "Task title"), text: $title)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .focused($titleFocused)
                     .onSubmit { if canSave { saveDraft() } }
+                    .frame(minWidth: 55)
                 Button {
                     if dictation.isListening {
                         dictation.stop()
@@ -135,7 +157,8 @@ struct PlannerView: View {
                 } label: {
                     Image(systemName: dictation.isListening ? "stop.circle.fill" : "mic")
                         .foregroundStyle(dictation.isListening ? NotchestPalette.coral : NotchestPalette.secondary)
-                        .frame(width: 23, height: 24)
+                        .frame(width: 27, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(NotchestPressStyle())
                 .accessibilityLabel(dictation.isListening ? app.text("إيقاف الإملاء", "Stop dictation") : app.text("إملاء عنوان المهمة", "Dictate task title"))
@@ -147,10 +170,12 @@ struct PlannerView: View {
                 }
                 Button(action: saveDraft) {
                     Text(editingID == nil ? app.text("إضافة", "Add") : app.text("حفظ", "Save"))
-                        .fontWeight(.semibold).padding(.horizontal, 10).padding(.vertical, 5)
+                        .fontWeight(.semibold)
                         .fixedSize()
+                        .frame(minWidth: 45, minHeight: 28)
+                        .padding(.horizontal, 3)
                         .foregroundStyle(canSave ? NotchestPalette.ink : NotchestPalette.secondary)
-                        .background(canSave ? NotchestPalette.mint : Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                        .background(canSave ? NotchestPalette.mint : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
                 }
                 .buttonStyle(NotchestPressStyle())
                 .disabled(!canSave)
@@ -169,9 +194,9 @@ struct PlannerView: View {
             }
         }
         .font(.system(size: 11))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .notchestPanel(cornerRadius: 12, tint: NotchestPalette.mint)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .notchestPanel(cornerRadius: 12, tint: titleFocused || editingID != nil ? NotchestPalette.mint : nil)
     }
 
     private var dateMenu: some View {
@@ -182,7 +207,7 @@ struct PlannerView: View {
             Button(app.text("اختيار تاريخ…", "Choose date…")) { dueDate = dueDate ?? today; choosingDate = true }
         } label: {
             Label(dueDate.map { displayDate($0) } ?? app.text("بلا موعد", "No date"), systemImage: "calendar")
-                .foregroundStyle(NotchestPalette.secondary)
+                .foregroundStyle(dueDate == nil ? NotchestPalette.secondary : NotchestPalette.mint)
                 .lineLimit(1)
         }
         .menuStyle(.borderlessButton)
@@ -221,32 +246,39 @@ struct PlannerView: View {
             } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(done ? NotchestPalette.mint : NotchestPalette.secondary)
-                    .font(.system(size: 15, weight: .medium)).frame(width: 24, height: 24)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 29, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(NotchestPressStyle())
             .accessibilityLabel(completionLabel)
+            .accessibilityHint(task.title)
             .help(completionLabel)
-            Text(task.title).font(.system(size: 12, weight: .medium))
-                .strikethrough(done)
-                .foregroundStyle(done ? NotchestPalette.secondary : .white)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let date = task.completedAt ?? task.dueDate {
-                let isOverdue = !done && date < today
-                Label(displayDate(date), systemImage: done ? "checkmark" : "calendar")
-                    .font(.system(size: 10))
-                    .foregroundStyle(isOverdue ? NotchestPalette.amber : NotchestPalette.secondary)
-                    .accessibilityLabel(isOverdue ? app.text("متأخرة منذ \(displayDate(date))", "Overdue since \(displayDate(date))") : displayDate(date))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(task.title).font(.system(size: 12, weight: .semibold))
+                    .strikethrough(done)
+                    .foregroundStyle(done ? NotchestPalette.secondary : .white)
+                    .lineLimit(2)
+                if let date = task.completedAt ?? task.dueDate {
+                    let isOverdue = !done && date < today
+                    let label = isOverdue ? app.text("متأخرة · \(displayDate(date))", "Overdue · \(displayDate(date))") : displayDate(date)
+                    Text(label)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(isOverdue ? NotchestPalette.amber : NotchestPalette.secondary)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !done {
                 Button { app.startFocus(for: task) } label: {
                     Image(systemName: "timer")
                         .foregroundStyle(canStartFocus ? NotchestPalette.mint : NotchestPalette.secondary.opacity(0.45))
-                        .frame(width: 24, height: 26)
+                        .frame(width: 29, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(NotchestPressStyle())
                 .disabled(!canStartFocus)
                 .accessibilityLabel(app.text("التركيز على المهمة", "Focus on task"))
+                .accessibilityHint(task.title)
                 .help(canStartFocus ? app.text("التركيز على المهمة", "Focus on task") :
                     app.text("أنهِ جلسة التركيز الحالية أولًا.", "Finish the current focus session first."))
             }
@@ -271,8 +303,9 @@ struct PlannerView: View {
             .accessibilityLabel(app.text("خيارات المهمة", "Task options"))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .notchestPanel(cornerRadius: 10, tint: editingID == task.id ? NotchestPalette.mint : nil)
+        .notchestHover(radius: 10)
     }
 
     private var emptyList: some View {

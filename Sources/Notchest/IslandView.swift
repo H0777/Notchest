@@ -18,11 +18,13 @@ struct IslandView: View {
     @ObservedObject private var developer: DeveloperModel
     @ObservedObject private var activities: ActivityCenter
     @ObservedObject private var planner: PlannerModel
+    @ObservedObject private var project: ProjectMonitor
     let onHover: (Bool) -> Void
     let activate: () -> Void
     private var search: String { model.clipboardSearch }
     private var targeted: Bool { model.dropTargeted }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     private var motionAllowed: Bool { !reduceMotion && model.islandPreferences.motionEnabled }
     private var navigationAnimation: Animation? {
         model.islandPreferences.motion.pageAnimation(enabled: motionAllowed)
@@ -34,6 +36,7 @@ struct IslandView: View {
         self.developer = model.developer
         self.activities = model.activity
         self.planner = model.planner
+        self.project = model.project
         self.onHover = onHover
         self.activate = activate
     }
@@ -97,7 +100,7 @@ struct IslandView: View {
     }
 
     private var expandedPage: some View {
-        VStack(spacing: 17) {
+        VStack(spacing: 14) {
             header
             tabs
             ZStack(alignment: .top) {
@@ -111,9 +114,9 @@ struct IslandView: View {
             .animation(navigationAnimation, value: contentIdentity)
             footer
         }
-        .padding(.horizontal, 41)
-        .padding(.top, 11)
-        .padding(.bottom, 19)
+        .padding(.horizontal, 32)
+        .padding(.top, 10)
+        .padding(.bottom, 15)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: model.arabic ? "ar" : "en_US"))
     }
@@ -154,13 +157,11 @@ struct IslandView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            NotchestMark().frame(width: 29, height: 29)
-                .frame(width: 43, height: 43)
-                .notchestGlass(radius: 14)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.text("Notchest", "Notchest")).font(.system(size: 19, weight: .semibold, design: .rounded)).tracking(-0.35)
-                Text(model.text("مساحتك. بانسياب.", "Your space. In flow.")).font(.system(size: 10)).foregroundStyle(notchestMuted)
-            }
+            NotchestMark().frame(width: 25, height: 25)
+                .frame(width: 35, height: 35)
+                .background { NotchestPalette.iconSurface(notchestAccent) }
+            Text("Notchest")
+                .font(.system(size: 17, weight: .semibold)).tracking(-0.25)
             Spacer()
             if let battery = model.battery {
                 HStack(spacing: 5) {
@@ -179,17 +180,18 @@ struct IslandView: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 3) {
             ForEach(NotchestTab.allCases.filter { $0 != .settings }) { tab in
                 Button { model.select(tab) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: tab.icon).font(.system(size: 12))
-                        Text(tab.title(model.arabic)).font(.system(size: 12, weight: model.tab == tab ? .semibold : .regular))
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.icon).font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(model.tab == tab ? NotchestPalette.tabColor(tab) : notchestMuted)
+                        Text(tab.title(model.arabic)).font(.system(size: 11, weight: .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 10)
-                    .foregroundStyle(model.tab == tab ? .white : .white.opacity(0.7))
+                    .frame(maxWidth: .infinity, minHeight: 33)
+                    .foregroundStyle(model.tab == tab || contrast == .increased ? .white : notchestMuted)
                     .contentShape(Rectangle())
                 }.buttonStyle(NotchestPressStyle()).accessibilityLabel(tab.title(model.arabic))
                     .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
@@ -201,18 +203,19 @@ struct IslandView: View {
                     let selected = anchors[model.tab]
                     if let anchor = selected ?? anchors[.home] {
                         let frame = proxy[anchor]
-                        RoundedRectangle(cornerRadius: 17)
-                            .fill(NotchestPalette.tabColor(model.tab).opacity(0.19))
-                            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.19), lineWidth: 0.75))
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(.white.opacity(contrast == .increased ? 0.23 : 0.12))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(contrast == .increased ? 0.55 : 0.18), lineWidth: 0.75))
                             .frame(width: frame.width, height: frame.height)
-                            .position(x: frame.midX, y: frame.midY)
+                            // Absolute positioning mirrors in RTL, while the anchor resolves to physical coordinates.
+                            .position(x: model.arabic ? proxy.size.width - frame.midX : frame.midX, y: frame.midY)
                             .opacity(selected == nil ? 0 : 1)
                     }
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
-            .padding(5).notchestPanel(cornerRadius: 22)
+            .padding(4).notchestPanel(cornerRadius: 15)
             .animation(navigationAnimation, value: model.tab)
     }
 
@@ -235,23 +238,21 @@ struct IslandView: View {
     }
 
     private var home: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(model.text("مرحبًا بك في Notchest.", "Welcome to your space."))
-                        .font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.5)
-                    Text(model.text("التركيز، الأدوات، ومشاريعك في مكان واحد.", "Focus, tools, and projects. Together."))
-                        .font(.system(size: 12)).foregroundStyle(notchestMuted)
+                    Text(model.now, format: .dateTime.weekday(.wide).day().month(.wide))
+                        .font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(model.now, format: .dateTime.hour().minute())
-                        .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
-                    Text(model.now, format: .dateTime.weekday(.wide).day().month(.abbreviated))
-                        .font(.system(size: 10)).foregroundStyle(notchestMuted)
-                }.environment(\.locale, Locale(identifier: model.arabic ? "ar" : "en"))
-            }.padding(.top, 2).padding(.bottom, 3)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                Text(model.now, format: .dateTime.hour().minute())
+                    .font(.system(size: 20, weight: .medium, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(notchestMuted)
+                    .fixedSize()
+            }.padding(.top, 3)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 10)], spacing: 10) {
                 ForEach(model.workspace.validated().cards) { card in homeCard(card) }
             }
         }
@@ -259,14 +260,21 @@ struct IslandView: View {
 
     @ViewBuilder private func homeCard(_ card: HomeCard) -> some View {
         switch card {
-        case .usage: dashboardCard(icon: "chart.bar.xaxis", title: model.text("استهلاك الذكاء الاصطناعي", "AI usage at a glance"), value: "Codex · Claude Code", color: NotchestPalette.cyan) { model.tab = .developer; model.developer.section = .usage }
-        case .activity: dashboardCard(icon: "waveform.path", title: model.text("المشروع والمهام", "Project & tasks"), value: developer.workingDirectory.lastPathComponent, color: NotchestPalette.mint) { model.tab = .developer; developer.section = .activity }
-        case .code: dashboardCard(icon: "chevron.left.forwardslash.chevron.right", title: model.text("مساحة المطوّر", "Developer workspace"), value: model.text("JSON، الأوامر، Git والمقتطفات", "JSON, commands, Git & snippets"), color: NotchestPalette.violet) { model.tab = .developer; model.developer.section = .text }
-        case .focus: dashboardCard(icon: "timer", title: model.text("وقت للتركيز", "Make room for focus"), value: model.clock.isRunning ? model.timeLabel : model.text("ابدأ جلستك الأولى", "Find your flow"), color: NotchestPalette.coral) { model.tab = .focus }
-        case .clipboard: dashboardCard(icon: "doc.on.clipboard", title: model.text("الحافظة", "Clipboard"), value: model.clipboardEnabled ? model.text("\(model.clips.count) عناصر هذا التشغيل", "\(model.clips.count) items this launch") : model.text("فعّلها عندما تحتاجها", "Ready when you are"), color: NotchestPalette.mint) { model.tab = .clipboard }
-        case .shelf: dashboardCard(icon: "tray", title: model.text("رفّ الملفات", "A place for your files"), value: model.text("\(model.shelf.count) ملفات في متناولك", "\(model.shelf.count) items within reach"), color: NotchestPalette.amber) { model.tab = .shelf }
-        case .notes: dashboardCard(icon: "square.and.pencil", title: model.text("ملاحظاتك", "Your notes"), value: model.note.isEmpty ? model.text("فكرة تستحق الحفظ", "A place for your next idea") : String(model.note.prefix(40)), color: NotchestPalette.rose) { model.tab = .notes }
-        case .awake: dashboardCard(icon: "cup.and.saucer", title: model.text("إبقاء الجهاز مستيقظًا", "Keep Mac awake"), value: model.awake ? model.text("مفعّل لمدة ساعة", "On for one hour") : model.text("جاهز لجلسة طويلة", "For the longer sessions"), color: NotchestPalette.rose) { model.toggleAwake() }
+        case .usage:
+            let remaining = developer.compactUsageWindow(at: model.now).map { "\(Int(100 - $0.usedPercent))%" }
+            dashboardCard(icon: "chart.bar.xaxis", title: model.text("استهلاك الذكاء الاصطناعي", "AI usage"),
+                          value: remaining.map { model.text("المتبقي في Codex · \($0)", "Codex · \($0) remaining") } ?? "Codex · Claude Code",
+                          color: NotchestPalette.cyan) { model.tab = .developer; developer.section = .usage }
+        case .activity:
+            dashboardCard(icon: "waveform.path", title: model.text("نشاط المشروع", "Project activity"),
+                          value: project.runs.first?.name ?? developer.workingDirectory.lastPathComponent,
+                          color: NotchestPalette.mint) { model.tab = .developer; developer.section = .activity }
+        case .code: dashboardCard(icon: "chevron.left.forwardslash.chevron.right", title: model.text("أدوات المطوّر", "Developer tools"), value: model.text("الطرفية وGit وأدوات الكود", "Terminal, Git & code tools"), color: NotchestPalette.violet) { model.tab = .developer; developer.section = .text }
+        case .focus: dashboardCard(icon: "timer", title: model.text("التركيز", "Focus"), value: model.clock.isRunning ? model.timeLabel : model.text("مؤقّت وساعة إيقاف", "Timer & stopwatch"), color: NotchestPalette.coral) { model.tab = .focus }
+        case .clipboard: dashboardCard(icon: "doc.on.clipboard", title: model.text("الحافظة", "Clipboard"), value: model.clipboardEnabled ? model.text("\(model.clips.count) عناصر هذا التشغيل", "\(model.clips.count) items this launch") : model.text("السجلّ متوقّف", "History is off"), color: NotchestPalette.mint) { model.tab = .clipboard }
+        case .shelf: dashboardCard(icon: "tray", title: model.text("رفّ الملفات", "File shelf"), value: model.text("\(model.shelf.count) عناصر محفوظة", "\(model.shelf.count) saved items"), color: NotchestPalette.amber) { model.tab = .shelf }
+        case .notes: dashboardCard(icon: "square.and.pencil", title: model.text("الملاحظات", "Notes"), value: model.note.isEmpty ? model.text("لا توجد ملاحظات", "No notes yet") : String(model.note.prefix(40)), color: NotchestPalette.rose) { model.tab = .notes }
+        case .awake: dashboardCard(icon: "cup.and.saucer", title: model.text("إبقاء الجهاز مستيقظًا", "Keep Mac awake"), value: model.awake ? model.text("مفعّل", "On") : model.text("تشغيل لمدة ساعة", "Enable for one hour"), color: NotchestPalette.rose) { model.toggleAwake() }
         case .planner:
             let count = planner.visibleTasks(in: .today, at: model.now).count
             dashboardCard(icon: "checklist", title: model.text("مهام اليوم", "Today's tasks"),
@@ -277,17 +285,18 @@ struct IslandView: View {
     private func dashboardCard(icon: String, title: String, value: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 19, weight: .regular)).foregroundStyle(color)
-                    .frame(width: 37, height: 40)
-                    .background(LinearGradient(colors: [color.opacity(0.34), color.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(0.28), lineWidth: 0.7))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.90))
-                    Text(value).font(.system(size: 10)).foregroundStyle(notchestMuted).lineLimit(1)
+                Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(color)
+                    .frame(width: 37, height: 37)
+                    .background { NotchestPalette.iconSurface(color) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                    Text(value).font(.system(size: 11)).foregroundStyle(notchestMuted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: model.arabic ? "chevron.left" : "chevron.right").font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.2))
-            }.padding(16).frame(height: 76).notchestPanel(cornerRadius: 20, tint: color).notchestHover(radius: 20)
+                Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.53))
+                    .accessibilityHidden(true)
+            }.padding(.horizontal, 13).frame(height: 69).notchestPanel(cornerRadius: 15).notchestHover(radius: 15)
         }.buttonStyle(NotchestPressStyle())
     }
 
@@ -473,16 +482,26 @@ struct IslandView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 6) {
-            Circle().fill(notchestAccent.opacity(0.75)).frame(width: 4, height: 4)
-            Text(model.toast ?? model.text("مساحتك الهادئة أعلى الشاشة", "Your quiet corner, at the top"))
-                .font(.system(size: 9)).foregroundStyle(model.toast == nil ? notchestMuted : notchestAccent).lineLimit(1)
+        HStack(spacing: 8) {
+            if let toast = model.toast {
+                Image(systemName: "info.circle").foregroundStyle(notchestAccent).accessibilityHidden(true)
+                Text(toast).font(.system(size: 10, weight: .medium)).foregroundStyle(notchestMuted).lineLimit(1)
+            }
             Spacer()
-            Text("⌃ ⌥ Space").font(.system(size: 9, design: .monospaced)).foregroundStyle(.white.opacity(0.3))
-                .environment(\.layoutDirection, .leftToRight)
-            Button { model.expanded = false } label: { Image(systemName: "chevron.up").font(.system(size: 9)).foregroundStyle(notchestMuted) }
-                .buttonStyle(.plain).padding(.leading, 7).help(model.text("طيّ Notchest", "Collapse Notchest"))
-        }.padding(.top, 7).overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.065)).frame(height: 1) }
+            Button { model.expanded = false } label: {
+                HStack(spacing: 7) {
+                    Text("⌃ ⌥ Space").font(.system(size: 10, design: .monospaced))
+                        .environment(\.layoutDirection, .leftToRight)
+                    Image(systemName: "chevron.up").font(.system(size: 9, weight: .semibold))
+                }
+                .foregroundStyle(notchestMuted)
+                .padding(.horizontal, 8).frame(height: 24)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(NotchestPressStyle())
+            .help(model.text("طيّ Notchest", "Collapse Notchest"))
+            .accessibilityLabel(model.text("طيّ Notchest", "Collapse Notchest"))
+        }.padding(.top, 8).overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.10)).frame(height: 1) }
     }
 
     private func emptyState<Actions: View>(icon: String, title: String, detail: String, @ViewBuilder actions: () -> Actions) -> some View {
@@ -503,10 +522,9 @@ struct IslandView: View {
 
     private func accentButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 7) { Image(systemName: icon).font(.system(size: 10)); Text(title).font(.system(size: 11, weight: .semibold)) }
-                .padding(.horizontal, 16).padding(.vertical, 11).foregroundStyle(Color.black.opacity(0.9))
-                .background(LinearGradient(colors: [.white, notchestAccent], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.6), lineWidth: 0.7))
+            Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 15).padding(.vertical, 9).foregroundStyle(NotchestPalette.ink)
+                .background(notchestAccent, in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(NotchestPressStyle())
     }
 

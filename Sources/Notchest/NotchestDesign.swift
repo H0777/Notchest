@@ -71,8 +71,17 @@ enum NotchestPalette {
         Color(red: 1, green: 0.29, blue: 0.51),
         Color(red: 0.72, green: 0.18, blue: 0.82)
     ]
-    static let ink = Color(red: 0.045, green: 0.065, blue: 0.105)
-    static let secondary = Color.white.opacity(0.78)
+    static let ink = Color(red: 0.037, green: 0.057, blue: 0.093)
+    static let secondary = Color.white.opacity(0.82)
+
+    static func iconSurface(_ tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(tint.opacity(0.12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(tint.opacity(0.24), lineWidth: 0.75)
+            }
+    }
 
     static func menuImage() -> NSImage {
         let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { rect in
@@ -238,19 +247,11 @@ struct NotchestIslandSurface: View {
             if reduceTransparency || contrast == .increased {
                 NotchestPalette.ink
             } else {
-                // One glass family for both states: the slim collapsed bar shows
-                // the same transparency as the expanded island instead of a
-                // solid black block, with a stronger top scrim so the status
-                // text stays readable at the bar's height.
                 NotchestPalette.ink.opacity(opacity * (0.8 + 0.2 * expansion))
-                GeometryReader { geometry in
-                    ZStack {
-                        RadialGradient(colors: [NotchestPalette.cyan.opacity(0.18), .clear], center: UnitPoint(x: 0, y: 0.15), startRadius: 0, endRadius: geometry.size.width * 0.7)
-                        RadialGradient(colors: [NotchestPalette.violet.opacity(0.22), .clear], center: UnitPoint(x: 1, y: 0.35), startRadius: 0, endRadius: geometry.size.width * 0.72)
-                        RadialGradient(colors: [NotchestPalette.rose.opacity(0.10), .clear], center: UnitPoint(x: 0.45, y: 1.1), startRadius: 0, endRadius: geometry.size.width * 0.6)
-                        LinearGradient(colors: [.black.opacity(0.6 - 0.1 * expansion), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55 - 0.38 * expansion))
-                    }
-                }
+                LinearGradient(colors: [NotchestPalette.ink.opacity(0.53 - 0.18 * expansion), .clear],
+                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.72))
+                LinearGradient(colors: [NotchestPalette.cyan.opacity(0.08), .clear, NotchestPalette.violet.opacity(0.09)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
             }
         }.allowsHitTesting(false)
     }
@@ -262,15 +263,15 @@ private struct NotchestInsetSurface: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(reduceTransparency ? NotchestPalette.ink : Color.black.opacity(0.14))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let outline = tint ?? .white
+        shape
+            .fill(reduceTransparency || contrast == .increased ? Color(white: 0.13) : NotchestPalette.ink.opacity(0.41))
             .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.035 : 0.20), (tint ?? .white).opacity(tint == nil ? 0 : 0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.fill(outline.opacity(tint == nil ? 0.024 : 0.065))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder((tint ?? .white).opacity(contrast == .increased ? 0.5 : tint == nil ? 0.085 : 0.25), lineWidth: 0.7)
+                shape.strokeBorder(outline.opacity(contrast == .increased ? 0.52 : (tint == nil ? 0.12 : 0.19)), lineWidth: 0.75)
             }
     }
 }
