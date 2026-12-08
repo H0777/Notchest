@@ -526,6 +526,37 @@ struct RunChecks {
             precondition(outside(7) == nil)
             precondition(outside(7.8) == .close)
         }
+        check("Editor focus alone cannot block auto-close, and typing only gives a short grace period") {
+            var policy = IslandPointerPolicy()
+            func outside(_ now: TimeInterval, focused: Bool = true) -> IslandPointerPolicy.Action? {
+                policy.evaluate(expanded: true, inside: false, hoverEnabled: true, holdOpen: false,
+                                editorFocused: focused, now: now)
+            }
+            policy.transitioned(expanded: true, inside: true, now: 0)
+            precondition(outside(1) == nil)
+            precondition(outside(1.7) == .close)
+
+            policy.transitioned(expanded: true, inside: true, now: 2)
+            policy.receivedEditorKey(at: 3)
+            precondition(outside(3) == nil)
+            precondition(policy.nextCheck(editorFocused: true) == 5.5)
+            policy.receivedEditorKey(at: 4)
+            precondition(outside(5.5) == nil)
+            precondition(policy.nextCheck(editorFocused: true) == 6.5)
+            precondition(outside(6.5) == .close)
+
+            policy.transitioned(expanded: true, inside: true, now: 8)
+            policy.receivedEditorKey(at: 9)
+            precondition(outside(9) == nil)
+            precondition(outside(9.7, focused: false) == .close)
+        }
+        check("Pointer hit testing follows the notch outline on an offset display") {
+            let frame = CGRect(x: -350, y: 180, width: 758, height: 544)
+            precondition(IslandOutline.contains(CGPoint(x: frame.midX, y: frame.midY), in: frame, radius: 30))
+            precondition(IslandOutline.contains(CGPoint(x: frame.minX + 5, y: frame.maxY - 0.1), in: frame, radius: 30))
+            precondition(!IslandOutline.contains(CGPoint(x: frame.minX + 5, y: frame.midY), in: frame, radius: 30))
+            precondition(!IslandOutline.contains(CGPoint(x: frame.minX + 19, y: frame.minY + 2), in: frame, radius: 30))
+        }
         check("Opening outside the island allows time to reach it and closes without a hover exit") {
             var policy = IslandPointerPolicy()
             policy.transitioned(expanded: true, inside: false, now: 0)

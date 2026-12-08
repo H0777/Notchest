@@ -3,6 +3,13 @@
 All notable changes to Notchest are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.1] — 2026-12-08
+
+### Fixed
+
+- Fold the unpinned notch after the pointer leaves and editing goes idle. Match pointer detection to the visible notch outline.
+- Keep task and bookmark drafts when the notch folds and reopens in the same app session.
+
 ## [0.8.0] — 2026-12-08
 
 - Refine the glass appearance, navigation and overview. Give AI usage figures, task dates and transparency controls more room and stronger contrast.

@@ -105,7 +105,10 @@ final class AppModel: ObservableObject {
     @Published var pinned = false
     @Published var paletteVisible = false
     @Published var paletteQuery = ""
+    @Published var plannerDraft = PlannerDraft()
+    @Published var plannerScope: PlannerScope = .today
     @Published var plannerDictationActive = false
+    @Published var bookmarkDraft = ProjectBookmarkDraft()
     @Published var stopwatchMode = false
     @Published var stopwatchStarted: Date?
     @Published var stopwatchElapsed: TimeInterval = 0

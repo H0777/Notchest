@@ -19,7 +19,7 @@ struct IslandView: View {
     @ObservedObject private var activities: ActivityCenter
     @ObservedObject private var planner: PlannerModel
     @ObservedObject private var project: ProjectMonitor
-    let onHover: (Bool) -> Void
+    let onPointerMove: () -> Void
     let activate: () -> Void
     private var search: String { model.clipboardSearch }
     private var targeted: Bool { model.dropTargeted }
@@ -31,13 +31,13 @@ struct IslandView: View {
     }
     private var contentIdentity: String { model.showingSetup ? "setup" : model.paletteVisible ? "palette" : model.tab.rawValue }
 
-    init(model: AppModel, onHover: @escaping (Bool) -> Void, activate: @escaping () -> Void) {
+    init(model: AppModel, onPointerMove: @escaping () -> Void, activate: @escaping () -> Void) {
         self.model = model
         self.developer = model.developer
         self.activities = model.activity
         self.planner = model.planner
         self.project = model.project
-        self.onHover = onHover
+        self.onPointerMove = onPointerMove
         self.activate = activate
     }
 
@@ -91,7 +91,8 @@ struct IslandView: View {
         .preferredColorScheme(.dark)
         .tint(notchestAccent)
         .environment(\.notchestMotionEnabled, model.islandPreferences.motionEnabled)
-        .onHover(perform: onHover)
+        // Movement inside the window can cross the curved outline without a window exit.
+        .onContinuousHover { _ in onPointerMove() }
         .onTapGesture { if model.expanded { activate() } }
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.dropTargeted, perform: receiveDrop)
         .onChange(of: targeted) { active in
