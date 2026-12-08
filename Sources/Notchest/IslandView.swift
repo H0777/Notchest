@@ -5,6 +5,14 @@ var notchestAccent: Color { NotchestPalette.accent(UserDefaults.standard.string(
 private let notchestMuted = NotchestPalette.secondary
 private let notchestCard = Color.white.opacity(0.055)
 
+private struct IslandTabBounds: PreferenceKey {
+    static let defaultValue: [NotchestTab: Anchor<CGRect>] = [:]
+
+    static func reduce(value: inout [NotchestTab: Anchor<CGRect>], nextValue: () -> [NotchestTab: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var developer: DeveloperModel
@@ -15,16 +23,9 @@ struct IslandView: View {
     private var search: String { model.clipboardSearch }
     private var targeted: Bool { model.dropTargeted }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabIndicator
     private var motionAllowed: Bool { !reduceMotion && model.islandPreferences.motionEnabled }
-    private var contentFade: Animation? {
-        guard motionAllowed else { return nil }
-        let motion = model.islandPreferences.motion
-        return .easeOut(duration: model.expanded ? motion.openDuration * 0.7 : motion.closeDuration * 0.45)
-    }
     private var navigationAnimation: Animation? {
-        guard motionAllowed else { return nil }
-        return .easeInOut(duration: model.islandPreferences.motion.navigationDuration)
+        model.islandPreferences.motion.pageAnimation(enabled: motionAllowed)
     }
     private var contentIdentity: String { model.showingSetup ? "setup" : model.paletteVisible ? "palette" : model.tab.rawValue }
 
@@ -42,24 +43,21 @@ struct IslandView: View {
         let expanded = model.display.size(preferences: model.islandPreferences, expanded: true)
         let corners = IslandCornerGeometry(compactHeight: compact.height, expandedHeight: expanded.height)
         return GeometryReader { geometry in
+            let progress = corners.progress(at: geometry.size.height)
+            let visibility = motionAllowed ? corners.contentVisibility(at: geometry.size.height) : (model.expanded ? 1 : 0)
+            let showingContent = model.expanded || visibility > 0
             Color.clear
                 .overlay(alignment: .top) {
                     // Lay out the page at its destination size. The moving window reveals it
                     // without rewrapping labels or rebuilding grids at every intermediate width.
                     ZStack {
-                        if model.expanded {
-                            expandedPage
-                                .transition(motionAllowed ? .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: -7)),
-                                    removal: .opacity
-                                ) : .identity)
-                        }
+                        if showingContent { expandedPage }
                     }
                     .frame(width: expanded.width, height: max(0, expanded.height - compact.height))
-                    .animation(contentFade, value: model.expanded)
-                    .offset(y: compact.height)
-                    .allowsHitTesting(model.expanded)
-                    .accessibilityHidden(!model.expanded)
+                    .opacity(visibility)
+                    .offset(y: compact.height - 7 * (1 - visibility))
+                    .allowsHitTesting(model.expanded && visibility > 0.45)
+                    .accessibilityHidden(!model.expanded || visibility <= 0.45)
                 }
                 .overlay(alignment: .top) {
                     Button {
@@ -67,17 +65,16 @@ struct IslandView: View {
                         if model.expanded { activate() }
                     } label: {
                         compactHeader
-                            .padding(.horizontal, 17 + 12 * corners.progress(at: geometry.size.height))
+                            .padding(.horizontal, 17 + 12 * progress)
                             .frame(height: compact.height)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NotchestPressStyle())
                     .accessibilityLabel(model.expanded ? model.text("طيّ Notchest", "Collapse Notchest") : model.text("فتح Notchest", "Open Notchest"))
                     .help(model.text("انقر لفتح Notchest أو طيّها", "Click to open or collapse Notchest"))
                 }
                 .background {
-                    NotchestIslandSurface(expanded: model.expanded, opacity: model.workspace.validated().backgroundOpacity)
-                        .animation(contentFade, value: model.expanded)
+                    NotchestIslandSurface(expansion: progress, opacity: model.workspace.validated().backgroundOpacity)
                 }
                 .overlay {
                     if targeted {
@@ -107,9 +104,10 @@ struct IslandView: View {
                 content
                     .id(contentIdentity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .transition(motionAllowed ? .asymmetric(insertion: .opacity.combined(with: .offset(y: 7)), removal: .opacity.combined(with: .offset(y: -4))) : .identity)
+                    .transition(model.islandPreferences.motion.pageTransition(enabled: motionAllowed))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
             .animation(navigationAnimation, value: contentIdentity)
             footer
         }
@@ -192,17 +190,29 @@ struct IslandView: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
                     .foregroundStyle(model.tab == tab ? .white : .white.opacity(0.7))
-                    .background {
-                        if model.tab == tab {
-                            RoundedRectangle(cornerRadius: 17).fill(.clear).notchestGlass(selected: true, radius: 17, tint: NotchestPalette.tabColor(tab))
-                                .matchedGeometryEffect(id: "selected-tab", in: tabIndicator)
-                        }
-                    }
                     .contentShape(Rectangle())
                 }.buttonStyle(NotchestPressStyle()).accessibilityLabel(tab.title(model.arabic))
                     .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+                    .anchorPreference(key: IslandTabBounds.self, value: .bounds) { [tab: $0] }
             }
-        }.padding(5).notchestPanel(cornerRadius: 22)
+        }
+            .backgroundPreferenceValue(IslandTabBounds.self) { anchors in
+                GeometryReader { proxy in
+                    let selected = anchors[model.tab]
+                    if let anchor = selected ?? anchors[.home] {
+                        let frame = proxy[anchor]
+                        RoundedRectangle(cornerRadius: 17)
+                            .fill(NotchestPalette.tabColor(model.tab).opacity(0.19))
+                            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.19), lineWidth: 0.75))
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                            .opacity(selected == nil ? 0 : 1)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .padding(5).notchestPanel(cornerRadius: 22)
             .animation(navigationAnimation, value: model.tab)
     }
 
@@ -287,6 +297,7 @@ struct IslandView: View {
                 Circle().stroke(notchestAccent.opacity(0.09), lineWidth: 6)
                 Circle().trim(from: 0, to: max(0.01, model.focusProgress)).stroke(notchestAccent, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(motionAllowed ? .easeOut(duration: 0.23) : nil, value: model.focusProgress)
                 VStack(spacing: 9) {
                     Text(model.text("تنفّس. ثم ابدأ.", "Breathe. Then begin."))
                         .font(.system(size: 10)).foregroundStyle(notchestMuted)

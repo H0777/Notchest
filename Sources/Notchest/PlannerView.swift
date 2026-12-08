@@ -17,6 +17,7 @@ struct PlannerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     @Environment(\.notchestMotionEnabled) private var motionEnabled
+    private var animate: Bool { motionEnabled && !reduceMotion }
 
     init(app: AppModel) {
         self.app = app
@@ -37,23 +38,34 @@ struct PlannerView: View {
             heading
             scopeBar
             if scope != .completed || editingID != nil { composer }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 7) {
-                    if tasks.isEmpty {
-                        emptyList
-                    } else if scope == .week {
-                        weekList
-                    } else {
-                        ForEach(tasks, content: taskRow)
+            ZStack(alignment: .top) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 7) {
+                        if tasks.isEmpty {
+                            emptyList
+                        } else if scope == .week {
+                            weekList
+                        } else {
+                            ForEach(tasks, content: taskRow)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 1)
+                .id(scope)
+                .transition(app.islandPreferences.motion.pageTransition(enabled: animate))
             }
-            .id(scope)
+            .clipped()
         }
-        .animation(reduceMotion || !motionEnabled ? nil : .easeInOut(duration: 0.18), value: scope)
+        .animation(app.islandPreferences.motion.pageAnimation(enabled: animate), value: scope)
         .onChange(of: dictation.isListening) { app.plannerDictationActive = $0 }
+        .onChange(of: app.expanded) { open in
+            if !open {
+                dictation.cancel()
+                app.plannerDictationActive = false
+                titleFocused = false
+            }
+        }
         .onDisappear {
             dictation.cancel()
             app.plannerDictationActive = false

@@ -7,7 +7,7 @@ All notable changes to Notchest are documented here. The format follows
 
 - Add a local task planner with Inbox, Today, Week, and Completed views, task-based focus sessions, optional on-device dictation, and export to Apple Reminders.
 - Add saved web bookmarks, a library of screenshots taken in Notchest, and Join buttons for supported Apple Calendar meeting links.
-- Animate a slight width change on hover and ease expanded content into view. Respect the existing motion preference and macOS Reduce Motion.
+- Animate a slight width change on hover, ease into direction changes, and reveal content in step with the notch. Use consistent transitions across tabs and tool sections. Respect the existing motion preference and macOS Reduce Motion.
 
 ## [0.7.3] — 2026-11-09
 

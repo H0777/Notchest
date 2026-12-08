@@ -1,5 +1,38 @@
 import SwiftUI
 
+struct NotchestSectionButton: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchestMotionEnabled) private var motionEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(_ title: String, selected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.selected = selected
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .foregroundStyle(.white.opacity(selected || contrast == .increased ? 1 : 0.72))
+                .background {
+                    Capsule()
+                        .fill(.white.opacity(selected ? (contrast == .increased ? 0.27 : 0.15) : 0))
+                        .animation(selected && motionEnabled && !reduceMotion ? .easeOut(duration: 0.13) : nil, value: selected)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(NotchestPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct DeveloperView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var dev: DeveloperModel
@@ -7,33 +40,40 @@ struct DeveloperView: View {
 
     init(app: AppModel) { self.app = app; self.dev = app.developer }
 
+    private var motionEnabled: Bool { !reduceMotion && app.islandPreferences.motionEnabled }
+
     var body: some View {
         VStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) {
-                ForEach(DeveloperSection.allCases) { section in
-                    Button { dev.section = section } label: {
-                        Text(section.title(app.arabic)).font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 13).padding(.vertical, 7)
-                            .foregroundStyle(dev.section == section ? .white : .white.opacity(0.65))
-                            .background { if dev.section == section { Capsule().fill(.clear).notchestGlass(selected: true, radius: 20) } }
-                    }.buttonStyle(.plain)
-                }
-            } }
-            Group {
-                switch dev.section {
-                case .usage: usage
-                case .text: workbench
-                case .terminal: EmbeddedTerminalPanel(app: app, developer: dev)
-                case .command: commands
-                case .git: git
-                case .activity: ActivityView(app: app, activity: app.activity)
-                case .snippets: snippets
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(DeveloperSection.allCases) { section in
+                        NotchestSectionButton(section.title(app.arabic), selected: dev.section == section) {
+                            dev.section = section
+                        }
+                    }
                 }
             }
-            .id(dev.section)
+            ZStack(alignment: .top) {
+                sectionContent
+                    .id(dev.section)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled))
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .transition(reduceMotion || !app.islandPreferences.motionEnabled ? .identity : .opacity.combined(with: .offset(y: 5)))
-            .animation(reduceMotion || !app.islandPreferences.motionEnabled ? nil : .easeInOut(duration: app.islandPreferences.motion.navigationDuration), value: dev.section)
+            .clipped()
+            .animation(app.islandPreferences.motion.pageAnimation(enabled: motionEnabled), value: dev.section)
+        }
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        switch dev.section {
+        case .usage: usage
+        case .text: workbench
+        case .terminal: EmbeddedTerminalPanel(app: app, developer: dev)
+        case .command: commands
+        case .git: git
+        case .activity: ActivityView(app: app, activity: app.activity)
+        case .snippets: snippets
         }
     }
 

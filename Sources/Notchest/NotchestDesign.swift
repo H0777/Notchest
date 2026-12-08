@@ -11,6 +11,20 @@ extension EnvironmentValues {
     }
 }
 
+extension IslandMotion {
+    func pageAnimation(enabled: Bool) -> Animation? {
+        enabled ? .timingCurve(0.22, 0.68, 0.26, 1, duration: navigationDuration) : nil
+    }
+
+    func pageTransition(enabled: Bool, direction: CGFloat = 0) -> AnyTransition {
+        guard enabled else { return .identity }
+        let travel: CGFloat = 10
+        let entry = AnyTransition.opacity.combined(with: .offset(x: direction * travel, y: direction == 0 ? 5 : 0))
+        // Remove the previous page immediately so only one native editor or terminal owns input.
+        return .asymmetric(insertion: entry, removal: .identity)
+    }
+}
+
 /// Shared identity and surfaces. Glass belongs to navigation; content uses quieter inset panels.
 enum NotchestPalette {
     static func accent(_ theme: String?) -> Color {
@@ -119,6 +133,12 @@ struct IslandCornerGeometry: Equatable {
     }
 
     func radius(at height: CGFloat) -> CGFloat { 17 + 13 * progress(at: height) }
+
+    func contentVisibility(at height: CGFloat) -> CGFloat {
+        // Let the window make room before revealing controls, then settle before full size.
+        let t = min(1, max(0, (progress(at: height) - 0.12) / 0.62))
+        return t * t * (3 - 2 * t)
+    }
 }
 
 /// Masks the native material and its SwiftUI content together as the panel changes size.
@@ -208,7 +228,7 @@ final class NotchestWindowBackdrop: NSView {
 }
 
 struct NotchestIslandSurface: View {
-    let expanded: Bool
+    let expansion: CGFloat
     var opacity: Double = 0.62
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -222,13 +242,13 @@ struct NotchestIslandSurface: View {
                 // the same transparency as the expanded island instead of a
                 // solid black block, with a stronger top scrim so the status
                 // text stays readable at the bar's height.
-                NotchestPalette.ink.opacity(expanded ? opacity : opacity * 0.8)
+                NotchestPalette.ink.opacity(opacity * (0.8 + 0.2 * expansion))
                 GeometryReader { geometry in
                     ZStack {
                         RadialGradient(colors: [NotchestPalette.cyan.opacity(0.18), .clear], center: UnitPoint(x: 0, y: 0.15), startRadius: 0, endRadius: geometry.size.width * 0.7)
                         RadialGradient(colors: [NotchestPalette.violet.opacity(0.22), .clear], center: UnitPoint(x: 1, y: 0.35), startRadius: 0, endRadius: geometry.size.width * 0.72)
                         RadialGradient(colors: [NotchestPalette.rose.opacity(0.10), .clear], center: UnitPoint(x: 0.45, y: 1.1), startRadius: 0, endRadius: geometry.size.width * 0.6)
-                        LinearGradient(colors: [.black.opacity(expanded ? 0.5 : 0.6), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: expanded ? 0.17 : 0.55))
+                        LinearGradient(colors: [.black.opacity(0.6 - 0.1 * expansion), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55 - 0.38 * expansion))
                     }
                 }
             }
@@ -284,10 +304,11 @@ struct NotchestPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchestMotionEnabled) private var motionEnabled
     func makeBody(configuration: Configuration) -> some View {
+        let animate = motionEnabled && !reduceMotion
         configuration.label
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .scaleEffect(reduceMotion || !motionEnabled ? 1 : configuration.isPressed ? 0.975 : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : .spring(response: 0.26, dampingFraction: 0.78), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.86 : 1)
+            .scaleEffect(animate && configuration.isPressed ? 0.98 : 1)
+            .animation(animate ? .easeOut(duration: configuration.isPressed ? 0.09 : 0.18) : nil, value: configuration.isPressed)
     }
 }
 
@@ -300,7 +321,7 @@ private struct NotchestHover: ViewModifier {
         content
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.white.opacity(hovered ? 0.045 : 0)).allowsHitTesting(false))
             .onHover { hovered = $0 }
-            .animation(reduceMotion || !motionEnabled ? nil : .easeOut(duration: 0.18), value: hovered)
+            .animation(reduceMotion || !motionEnabled ? nil : .easeOut(duration: hovered ? 0.12 : 0.19), value: hovered)
     }
 }
 
