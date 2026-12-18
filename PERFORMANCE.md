@@ -12,6 +12,41 @@ open dist/Notchest.app
 The script samples `ps` once per second and reports average CPU and peak RSS
 of the running app.
 
+## 0.8.3 · Local performance comparison
+
+Apple M4, macOS 27.3. Each version ran three isolated release processes
+concurrently, one per scenario, with the two versions started seconds apart.
+A 10-second warmup preceded three consecutive 100-second windows per
+scenario. The table shows the median and range of the three window means
+for CPU and the three sampled peaks for resident memory.
+
+| Mode | Build | CPU % (one core) | Peak RSS MiB | Interrupt wakeups per 100 s |
+| --- | --- | --- | --- | --- |
+| Collapsed | 0.8.2 | 0.172 (0.131–0.192) | 65.06 (55.56–65.09) | 220 (219–221) |
+| Collapsed | 0.8.3 | 0.007 (0.002–0.008) | 61.81 (52.58–62.52) | 7 (4–7) |
+| Home pinned open | 0.8.2 | 0.650 (0.570–0.774) | 78.11 (64.81–78.19) | 319 (318–319) |
+| Home pinned open | 0.8.3 | 0.031 (0.031–0.042) | 69.72 (66.61–80.25) | 103 (103–104) |
+| Collapsed, local tracking | 0.8.2 | 2.648 (2.500–2.746) | 70.14 (61.30–70.22) | 124 (124–132) |
+| Collapsed, local tracking | 0.8.3 | 0.500 (0.474–0.607) | 66.69 (61.31–73.78) | 46 (39–49) |
+
+Use `python3 Scripts/profile-app.py --windows 3 --seconds 100` on macOS.
+For the baseline copy the sampler into the Scripts folder of a clean
+0.8.2 source archive. The sampler modifies a disposable source copy,
+checks the effective tracking setting, disables shortcuts, event monitoring,
+weather, clipboard history and live account checks, and puts panels offscreen.
+The tracking run uses 1,100 synthetic files per provider. It samples
+`proc_pid_rusage` once per second, converts CPU ticks with the Mach timebase
+and records the interrupt wakeup counter. Earlier runs using untyped string
+flags for AI tracking are excluded from this comparison.
+
+The candidate measurement preceded final editor and gallery refinements
+and live-only timer scheduling. None of those screens or live accounts were
+active in these three modes. Other development activity continued. Memory
+ranges overlap. These results describe CPU work and sampled memory in these
+fixtures. They cannot predict battery life, visible display composition,
+real provider usage or long-term memory growth. Three independent five-minute
+runs per scenario and the two-hour soak are still outstanding.
+
 ## 0.8.2 candidate · build 13
 
 Apple M4, macOS 27.3. Isolated release bundles with separate preference

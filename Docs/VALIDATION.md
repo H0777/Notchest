@@ -1,5 +1,30 @@
 # Notchest validation matrix
 
+## 0.8.3 candidate · build 14
+
+Local Apple M4, macOS 27.3, arm64. Run
+`NOTCHEST_CHECK_LATENCY=1 swift test -c release` on an interactive Mac
+to enforce the 100 ms main-actor gap target. CI checks functional results
+without imposing hardware-dependent timing thresholds.
+
+| Scenario | Observed |
+| --- | --- |
+| Tests and checks | 38 release tests passed, including 100 simulated panel cycles, plus 61 project checks. Website validation and the isolated gallery build passed. |
+| Idle work | Pointer recovery ran 25 times during a simulated quiet interval without publishing view changes. Starting focus or the stopwatch restored the one-second cadence. Disabling tracking and live limits removed the usage timer. See [five-minute samples](../PERFORMANCE.md). |
+| Tracking | An appended synthetic Claude record appeared on the first automatic refresh. The test completed in 5.07 s and counted only the appended bytes. Warm scans, same-size rewrites, day rollover, replacement, deletion, new files, chunk boundaries and partial records also passed. |
+| Captures | Indexed 1,000 generated PNGs in the gallery while opening a noninteractive AppKit panel. The longest main-actor sample gap was 31 ms. Checked cancellation, missing folders, symbolic links, thumbnail reuse and output dimensions. |
+| Conversion | A bad source left the previous destination intact. A successful JPEG conversion added one shelf entry, preserved the source and left no staging files. HEIC availability depends on hardware. |
+| Code tools | Opened the code panel while formatting a JSON array larger than 5 MiB. The largest sample gaps were 58 ms on first open and 55 ms on repeat. Verified cancellation, stale edit rejection and Unicode page boundaries. |
+| Packages | Checked the local ad-hoc signature, archive contents, executable identity, mounted installer layout, Applications link and both SHA-256 hashes. |
+
+The [panel probe](../Tests/NotchestTests/PerformanceTests.swift) requests a
+main-actor continuation every 5 ms during each opening. This measures
+scheduling gaps, including UI work. Formatting duration and display frame
+timing require separate measurements. The previous release-mode pass recorded 32, 76 and
+51 ms respectively. The initial development build before paged editing
+showed a 726 ms gap. Actual foreground typing, personal logs, external
+screens and long-running sessions still need field testing.
+
 ## 0.8.2 candidate · build 13
 
 Apple M4, macOS 27.3, arm64. The release artifacts were built locally.

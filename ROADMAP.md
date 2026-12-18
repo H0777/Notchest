@@ -9,6 +9,8 @@ is optional. The version numbers and six-week schedule below are proposals.
 
 The [0.8.2 release](Releases/0.8.2.md) implements the recovery, clipboard, Git and dismissal changes. Per-provider caching, scan health and visibility-based system polling moved forward from 0.8.3. See [remaining manual checks](Docs/VALIDATION.md) for additional coverage.
 
+The [0.8.3 candidate](Releases/0.8.3.md) moves file and code processing off the main actor, reduces idle updates and reuses scan results. See [measured results and outstanding checks](PERFORMANCE.md).
+
 ## Delivery order
 
 | Target | Work | Evidence required |

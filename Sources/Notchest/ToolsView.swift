@@ -40,9 +40,18 @@ struct ToolsView: View {
                 }
             }
         }
-        .onAppear { tools.setSystemMonitoring(needsSystemReadings) }
-        .onChange(of: needsSystemReadings) { tools.setSystemMonitoring($0) }
-        .onDisappear { tools.setSystemMonitoring(false) }
+        .onAppear { updateMonitoring() }
+        .onChange(of: tools.section) { _ in updateMonitoring() }
+        .onChange(of: app.expanded) { _ in updateMonitoring() }
+        .onDisappear {
+            tools.setMediaVisible(false)
+            tools.setSystemMonitoring(false)
+        }
+    }
+
+    private func updateMonitoring() {
+        tools.setMediaVisible(app.expanded && tools.section == "media")
+        tools.setSystemMonitoring(needsSystemReadings)
     }
 
     @ViewBuilder private var sectionContent: some View {

@@ -3,6 +3,13 @@
 All notable changes to Notchest are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.3] — Unreleased
+
+- Reduce idle wakeups, suspend hidden media polling and reuse unchanged AI scan totals.
+- Keep the island responsive while indexing captures, converting images and formatting large JSON documents.
+- Add cancellation, paged code editing, full-document copy and safer image replacement.
+- Add synthetic performance fixtures and a macOS process sampler. See [measurements](PERFORMANCE.md).
+
 ## [0.8.2] — 2026-12-18
 
 - Protect unreadable and externally modified tasks and bookmarks. Offer local recovery and preserve drafts on failed saves.

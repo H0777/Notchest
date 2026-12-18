@@ -52,8 +52,8 @@ import Foundation
         let dev = app.developer
         dev.workingDirectory = folder
         dev.workbenchInput = "{\"project\":\"Notchest\",\"platform\":\"macOS\",\"features\":[\"focus\",\"developer tools\",\"AI usage\"],\"localFirst\":true}"
-        dev.transform("JSON")
         dev.regexPattern = "[A-Za-z]+"
+        dev.transform("JSON")
         dev.snippets = [Snippet(name: "Release build", text: "swift build -c release"), Snippet(name: "Run project checks", text: "./check.sh"), Snippet(name: "Quick local server", text: "python3 -m http.server 8080")]
         dev.command = "printf 'Build completed successfully\\nAll checks passed\\n'"
         dev.gitOutput = "## main\n M README.md\n M site/index.html\n\n3 files changed, 42 insertions(+), 8 deletions(-)\n\nRecent commits\n8d24f1a  Add feature documentation\n70bd820  Refine island appearance\n43c8fa2  Initial example project"

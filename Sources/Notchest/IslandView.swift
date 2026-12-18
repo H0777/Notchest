@@ -142,7 +142,7 @@ struct IslandView: View {
             } else if let task = activities.activities.first(where: { $0.kind == "agent" && ["waiting", "running"].contains($0.state) && model.now.timeIntervalSince($0.updated) < 1800 }) {
                 Label(model.text(task.state == "waiting" ? "تدخّلك" : "يعمل", task.state == "waiting" ? "Action" : "Working"), systemImage: task.state == "waiting" ? "hand.raised.fill" : "ellipsis")
                     .font(.system(size: 9, weight: .medium)).foregroundStyle(task.state == "waiting" ? NotchestPalette.amber : notchestAccent).help(task.title)
-            } else if let window = developer.compactUsageWindow(at: model.now) {
+            } else if let window = developer.compactUsageWindow(at: Date()) {
                 Text("\(Int(100 - window.usedPercent))% AI").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(notchestAccent)
             } else if model.awake {
                 Image(systemName: "cup.and.saucer.fill").font(.system(size: 12)).foregroundStyle(notchestAccent)
@@ -262,7 +262,7 @@ struct IslandView: View {
     @ViewBuilder private func homeCard(_ card: HomeCard) -> some View {
         switch card {
         case .usage:
-            let remaining = developer.compactUsageWindow(at: model.now).map { "\(Int(100 - $0.usedPercent))%" }
+            let remaining = developer.compactUsageWindow(at: Date()).map { "\(Int(100 - $0.usedPercent))%" }
             dashboardCard(icon: "chart.bar.xaxis", title: model.text("استهلاك الذكاء الاصطناعي", "AI usage"),
                           value: remaining.map { model.text("المتبقي في Codex · \($0)", "Codex · \($0) remaining") } ?? "Codex · Claude Code",
                           color: NotchestPalette.cyan) { model.tab = .developer; developer.section = .usage }

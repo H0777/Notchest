@@ -101,7 +101,13 @@ final class AppModel: ObservableObject {
             if let data = try? JSONEncoder().encode(islandPreferences.validated()) { defaults.set(data, forKey: "islandPreferences") }
         }
     }
-    @Published var expanded = false
+    @Published var expanded = false {
+        didSet {
+            guard expanded != oldValue, servicesRunning else { return }
+            if expanded { now = Date() }
+            scheduleClock()
+        }
+    }
     @Published var pinned = false
     @Published var paletteVisible = false
     @Published var paletteQuery = ""
@@ -110,18 +116,18 @@ final class AppModel: ObservableObject {
     @Published var plannerDictationActive = false
     @Published var bookmarkDraft = ProjectBookmarkDraft()
     @Published var stopwatchMode = false
-    @Published var stopwatchStarted: Date?
+    @Published var stopwatchStarted: Date? { didSet { scheduleClock() } }
     @Published var stopwatchElapsed: TimeInterval = 0
     @Published var tab: NotchestTab = .home
     @Published var now = Date()
-    @Published var clock: FocusClock
+    @Published var clock: FocusClock { didSet { scheduleClock() } }
     @Published var clips: [Clip] = []
     @Published var clipboardSearch = ""
     @Published var dropTargeted = false
     @Published var shelf: [ShelfItem] = []
     @Published var battery: Int?
     @Published var charging = false
-    @Published var awakeUntil: Date?
+    @Published var awakeUntil: Date? { didSet { scheduleClock() } }
     @Published var toast: String?
     @Published var sessions: Int {
         didSet { defaults.set(sessions, forKey: "sessions") }
@@ -147,6 +153,13 @@ final class AppModel: ObservableObject {
 
     private let defaults: UserDefaults
     private var ticker: Timer?
+    private var servicesRunning = false
+    private var nextBatteryRead = Date.distantPast
+    private var wakeObserver: NSObjectProtocol?
+    var onPointerCheck: (() -> Void)?
+    var compactTracking = false {
+        didSet { if compactTracking != oldValue { scheduleClock() } }
+    }
     private var clipboardTimer: Timer?
     private var pasteboardChange = 0
     private var assertion: IOPMAssertionID = 0
@@ -174,12 +187,16 @@ final class AppModel: ObservableObject {
         shelf = defaults.data(forKey: "shelf").flatMap { try? JSONDecoder().decode([ShelfItem].self, from: $0) } ?? []
         applyLanguage()
         if startServices {
+            servicesRunning = true
             readBattery()
+            nextBatteryRead = Date().addingTimeInterval(30)
             configureClipboard()
-            ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tick() }
+            scheduleClock()
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
             }
-            if let ticker { RunLoop.main.add(ticker, forMode: .common) }
         }
     }
 
@@ -293,9 +310,35 @@ final class AppModel: ObservableObject {
         saveClock()
     }
 
+    // Pointer recovery and visible time are separate. Only publish a new
+    // date when a displayed value can change, even while checking the mouse.
+    var clockInterval: TimeInterval {
+        if expanded || compactTracking || clock.isRunning || stopwatchStarted != nil || awake { return 1 }
+        return 30
+    }
+
+    private func scheduleClock() {
+        guard servicesRunning, ticker?.timeInterval != clockInterval else { return }
+        ticker?.invalidate()
+        let interval = clockInterval
+        let timer = Timer(fire: Date().addingTimeInterval(interval), interval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        timer.tolerance = interval == 1 ? 0.05 : 1
+        RunLoop.main.add(timer, forMode: .common)
+        ticker = timer
+    }
+
     func tick(at date: Date = Date()) {
-        now = date
-        if clock.finishIfNeeded(at: date) {
+        if expanded || compactTracking { onPointerCheck?() }
+        let minuteChanged = floor(date.timeIntervalSinceReferenceDate / 60) != floor(now.timeIntervalSinceReferenceDate / 60)
+        let playing = expanded && tab == .tools && tools.section == "media" && tools.musicPlaying
+        let limitsVisible = expanded && tab == .developer && developer.section == .usage
+        if clock.isRunning || stopwatchStarted != nil || playing || limitsVisible || minuteChanged {
+            now = date
+        }
+        // Calling a mutating method on @Published would invalidate all views even on a no-op.
+        if let deadline = clock.deadline, deadline <= date, clock.finishIfNeeded(at: date) {
             sessions += 1
             saveClock()
             NSSound(named: "Glass")?.play()
@@ -305,7 +348,10 @@ final class AppModel: ObservableObject {
             expanded = true
         }
         if let awakeUntil, awakeUntil <= date { stopAwake() }
-        if Int(date.timeIntervalSince1970) % 30 == 0 { readBattery() }
+        if date >= nextBatteryRead || nextBatteryRead.timeIntervalSince(date) > 31 {
+            nextBatteryRead = date.addingTimeInterval(30)
+            readBattery()
+        }
     }
 
     private func saveClock() {
@@ -335,8 +381,8 @@ final class AppModel: ObservableObject {
     private func configureClipboard() {
         clipboardTimer?.invalidate()
         clipboardTimer = nil
-        pasteboardChange = NSPasteboard.general.changeCount
         if !clipboardEnabled { clips.removeAll(); return }
+        pasteboardChange = NSPasteboard.general.changeCount
         clipboardTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pollClipboard() }
         }
@@ -430,16 +476,23 @@ final class AppModel: ObservableObject {
                   description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
                   let capacity = description[kIOPSCurrentCapacityKey] as? Int,
                   let maximum = description[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
-            battery = min(100, max(0, capacity * 100 / maximum))
-            charging = description[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+            let percent = min(100, max(0, capacity * 100 / maximum))
+            let pluggedIn = description[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+            if battery != percent { battery = percent }
+            if charging != pluggedIn { charging = pluggedIn }
             return
         }
-        battery = nil
-        charging = true
+        if battery != nil { battery = nil }
+        if !charging { charging = true }
     }
 
     func shutdown() {
+        servicesRunning = false
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        onPointerCheck = nil
         ticker?.invalidate()
+        ticker = nil
         clipboardTimer?.invalidate()
         toastTask?.cancel()
         activityFlashTask?.cancel()

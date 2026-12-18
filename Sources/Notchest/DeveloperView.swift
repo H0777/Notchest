@@ -354,13 +354,20 @@ struct DeveloperView: View {
             HStack(spacing: 10) {
                 codeEditor(text: $dev.workbenchInput, label: app.text("النص / الكود", "Input / code"))
                 codeEditor(text: $dev.workbenchOutput, label: app.text("النتيجة", "Result"), error: dev.workbenchError)
+                    .id(dev.outputRevision)
             }
             HStack(spacing: 9) {
                 TextField(app.text("تعبير Regex اختياري", "Optional Regex pattern"), text: $dev.regexPattern).textFieldStyle(.plain)
                     .font(.system(size: 11, design: .monospaced)).padding(8).notchestPanel(cornerRadius: 8)
                 Button("Regex") { dev.transform("Regex") }.buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(notchestAccent)
+                if dev.transforming {
+                    ProgressView().controlSize(.small)
+                    smallButton("xmark.circle", app.text("إلغاء المعالجة", "Cancel processing")) { dev.cancelTransform() }
+                }
                 smallButton("arrow.left.arrow.right", app.text("استخدام النتيجة", "Use result")) { dev.workbenchInput = dev.workbenchOutput }
+                    .disabled(dev.transforming || dev.workbenchError || dev.workbenchOutput.isEmpty)
                 smallButton("doc.on.doc", app.text("نسخ النتيجة", "Copy result")) { app.copy(Clip(text: dev.workbenchOutput, source: "Notchest")) }
+                    .disabled(dev.transforming || dev.workbenchOutput.isEmpty)
             }.environment(\.layoutDirection, .leftToRight)
         }
     }
@@ -468,12 +475,9 @@ struct DeveloperView: View {
     }
 
     private func codeEditor(text: Binding<String>, label: String, error: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(label).font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
-            PlainTextEditor(text: text, code: true, label: label)
-                .foregroundStyle(error ? .orange : .white.opacity(0.85))
-                .environment(\.layoutDirection, .leftToRight)
-        }.padding(11).notchestPanel(cornerRadius: 12)
+        CodeEditor(text: text, label: label, arabic: app.arabic, error: error) {
+            app.copy(Clip(text: text.wrappedValue, source: "Notchest"))
+        }
     }
 
     private func smallButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {

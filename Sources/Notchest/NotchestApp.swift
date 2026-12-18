@@ -112,10 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }.store(in: &subscriptions)
         // Recover missed tracking-area exits after resizes or modal interactions using the existing clock.
-        model.$now.dropFirst().sink { [weak self] _ in
-            guard let self, self.model.expanded || self.compactHovering || self.pointerPolicy.needsCompactTracking else { return }
-            self.reconcilePointer()
-        }.store(in: &subscriptions)
+        model.onPointerCheck = { [weak self] in self?.reconcilePointer() }
         // Re-evaluate after holds end even when the pointer has stopped moving.
         Publishers.CombineLatest4(model.$pinned, model.$showingSetup, model.$dropTargeted, model.$plannerDictationActive)
             .dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reconcilePointer() }
@@ -339,6 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func schedulePointerCheck() {
+        model.compactTracking = !model.expanded && (compactHovering || pointerPolicy.needsCompactTracking)
         let deadline = pointerPolicy.nextCheck(editorFocused: model.expanded && editorHasFocus)
         guard scheduledDeadline != deadline else { return }
         pointerTimer?.invalidate()
