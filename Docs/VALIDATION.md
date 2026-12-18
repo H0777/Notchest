@@ -1,8 +1,8 @@
 # Notchest validation matrix
 
-## 0.9.0 candidate · build 15
+## 0.9.0 · build 15
 
-Apple M4, macOS 27.3, arm64. Local candidate only. The public download buttons lead to the latest published release. Physical sleep/wake, full-screen Spaces, external display reconnect, a 120 Hz panel and spoken VoiceOver output still require manual verification.
+Apple M4, macOS 27.3, arm64. Local validation. The public download buttons lead to the latest published release. Physical sleep/wake, full-screen Spaces, external display reconnect, a 120 Hz panel and spoken VoiceOver output still require manual verification.
 
 | Scenario | Observed |
 | --- | --- |

@@ -3,7 +3,7 @@
 All notable changes to Notchest are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.9.0] — Unreleased
+## [0.9.0] — 2026-12-18
 
 - Feature the first visible card and offer one action for usage, tasks or a favorite tool.
 - Keep stale limits off the overview and preserve running or paused sessions.
@@ -11,7 +11,7 @@ All notable changes to Notchest are documented here. The format follows
 - Shorten Balanced timing and mirror adjacent transitions for Arabic. Long jumps fade.
 - Limit TextKit work during large code edits and verify the 0.8.1 backup round trip.
 
-## [0.8.3] — Unreleased
+### Performance improvements from 0.8.3 included in 0.9.0
 
 - Reduce idle wakeups, suspend hidden media polling and reuse unchanged AI scan totals.
 - Keep the island responsive while indexing captures, converting images and formatting large JSON documents.

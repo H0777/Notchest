@@ -46,7 +46,7 @@ def render(ar=False):
 <header class="topbar"><a class="wordmark" href="{'ar.html' if ar else 'index.html'}" aria-label="Notchest {t('home','الرئيسية')}"><img src="icon.png" width="38" height="38" alt=""><span>Notchest<span class="wordmark-dot">.</span></span></a><nav aria-label="{t('Main navigation','التنقل الرئيسي')}"><a class="nav-secondary" href="#features">{t('Explore','استكشف')}</a><a class="nav-secondary" href="{'guide-ar.html' if ar else 'guide.html'}">{t('Guide','الدليل')}</a><a href="{REPO}">GitHub <span aria-hidden="true">↗</span></a><a class="language-switch" href="{'index.html' if ar else 'ar.html'}" lang="{'en' if ar else 'ar'}">{'English' if ar else 'العربية'}</a></nav></header>
 <main id="main">
 <section class="hero-section shell">
-  <div class="release-pill"><span class="status-dot"></span>{t('Interface preview','معاينة الواجهة')}<span class="pill-divider">/</span>{VERSION}</div>
+  <div class="release-pill"><span class="status-dot"></span>{t('Notchest for Mac','Notchest للماك')}<span class="pill-divider">/</span>{VERSION}</div>
   <h1>{t('Your tools.<br><span>A little closer.</span>','أدواتك اليومية.<br><span>أعلى الشاشة.</span>')}</h1>
   <p class="hero-description">{t('A small island for the things you reach for.<br>Focus, build, and keep your day in flow.','جزيرة صغيرة للأدوات التي تحتاجها.<br>ركّز، وأنجز، واجعل يومك أكثر انسيابًا.')}</p>
   <div class="hero-actions"><a class="button button-primary" href="{DOWNLOAD}"><span aria-hidden="true">↓</span> {t('Downloads for Mac','تنزيلات الماك')}</a><a class="button button-secondary" href="#features">{t('Explore all features','استكشف كل الميزات')} <span aria-hidden="true">↗</span></a></div>
