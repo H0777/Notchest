@@ -1,4 +1,80 @@
-# Development validation matrix — 2026-11-02
+# Notchest validation matrix
+
+## 0.8.2 candidate · build 13
+
+Apple M4, macOS 27.3, arm64. The release artifacts were built locally.
+See [release notes](../Releases/0.8.2.md) and [performance samples](../PERFORMANCE.md).
+
+| Scenario | Evidence |
+| --- | --- |
+| Automated checks | 30 Swift tests passed with no skips, 61 project checks passed. Site checks cover four pages, 41 bilingual features and 27 capture references. |
+| Local data | Isolated preference suites loaded v1 task dates and bookmark URLs unchanged. Damaged data, a future field, wrong value types and external edits blocked writes. Confirmed recovery archived the original. Models reloaded saved IDs and dates. |
+| Clipboard | Injected recognition failure, whitespace, success and a competing copy into a named AppKit pasteboard. Only a successful result with unchanged contents triggered the copied message. Live Vision recognition was outside this fixture. |
+| Panel | A hidden AppKit panel completed 100 cycles with a simulated clock and pointer, motion off. Twenty cycles each covered exit, re-entry, text editing, keyboard navigation and unpinning. Every cycle returned to the compact frame with both drafts intact. A separate real-time test exercised reversal and timed collapse with motion enabled in preferences. Another exercised overlapping drop and dictation flags with a stationary pointer. |
+| Git and pull requests | Delayed A → B → A responses could not replace newer data or inject old errors. A temporary non-repository showed a localized error in both languages. After Git init, an untracked file appeared before the first commit. A 1.2 MB child output was drained with a 1 MB retention limit. |
+| AI usage | Both warm scans of 2,200 unchanged logs read zero payload bytes, retaining 1,100 events and 606,650 weekly tokens per provider. Simulated provider failure, switch, wake and recovery preserved the previous complete scan time. |
+| Diagnostics | A test inserted a private marker into notes, clips, commands, paths, tasks and bookmarks. The preview omitted the marker and reflected the chosen language and motion state. |
+| Packaging | Verified the mounted DMG, Applications link, Finder layout, Retina background and ad-hoc signature. Extracted the ZIP, checked the signature and compared its executable and installation instructions. Verified both SHA-256 hashes. |
+
+The regression tests live in [StabilityTests](../Tests/NotchestTests/StabilityTests.swift),
+[PanelStabilityTests](../Tests/NotchestTests/PanelStabilityTests.swift) and
+[RunChecks](../Checks/RunChecks.swift). The isolated data probes below describe
+the original 0.8.1 failure conditions.
+
+### Remaining manual coverage
+
+- Test real drag and drop, dictation, composition, menus and external clicks on an interactive desktop. Check physical sleep/wake, external displays and reduced motion.
+- Exercise an in-place upgrade with disposable data, real provider integrations and a two-hour session. Keep the current installation untouched during local QA.
+- Complete three 300-second runs per mode with wakeups and frame timings. The short CPU readings varied enough to warrant more profiling.
+
+## 0.8.1 planning review
+
+Source baseline `v0.8.1` at `f14c8f3`, local Apple Silicon Mac.
+[Roadmap](../ROADMAP.md) · [خطة التنفيذ](../ROADMAP.ar.md)
+
+| Check | Observed on the baseline |
+| --- | --- |
+| `swift test` | 17 tests passed. Includes transition geometry and reversal, focus clock, planner scopes, bookmarks and meeting links. |
+| `./check.sh` | 60 checks passed. Includes pointer policy and outline, editor grace periods, log changes, retries and stale limits. |
+| `python3 Scripts/check-site.py` | 4 pages, 41 bilingual features and 27 capture references passed. |
+| Unreadable task and bookmark data | Reproduced in an isolated preferences suite. Both lists appeared empty. The next successful insert replaced the unreadable bytes at each key. |
+| AI usage read amplification | Reproduced with temporary synthetic logs. The unchanged 2,200-file workload reread every payload on both subsequent passes. Totals remained correct. |
+| Clipboard on OCR failure, delayed Git results and keyboard-only dismissal | Risks identified in source. Native reproduction pending. |
+
+### Reproducing the two isolated probes
+
+These were one-off local experiments outside the regular test suites. Use
+temporary storage and a new process for each file count. No user logs,
+working preferences, account access or clipboard changes are needed.
+
+1. Instantiate `UserDefaults(suiteName:)` with a unique test name. Seed
+   `plannerTasks.v1` and `projectBookmarks.v1` with the UTF-8 bytes of
+   `[{`. Create `PlannerModel` and `ProjectBookmarks` with that suite.
+   Record both item counts, add one task, save a valid web bookmark and
+   compare both keys with the input bytes. After the fix, verify that the
+   original remains recoverable across relaunch, including when a newer
+   unsupported format is present.
+2. Create separate Codex and Claude directories with N recent single-line
+   JSONL files each, using a fixed timestamp within the scan window. For
+   each index i from 1 through N, set input tokens to i and output to 1.
+   Use a Codex cumulative token event or a Claude assistant event with a
+   unique message ID. Scan Codex followed by Claude three times at the same
+   logical time using `UsageReader.scan`. Check N events per provider, no
+   partial or unreadable files, and a weekly total of N × (N + 3) / 2 each.
+
+| Files per provider | Initial bytes | Second pass | Third pass | Weekly tokens per provider |
+| ---: | ---: | ---: | ---: | ---: |
+| 900 | 257,076 | 0 | 0 | 406,350 |
+| 1,100 | 314,579 | 314,579 | 314,579 | 606,650 |
+
+Bytes are the two readers’ combined `UsageSnapshot.bytesRead` counters.
+Encoding changes affect the byte count. Check the fraction reread on an
+unchanged pass. The target is zero in both scenarios. Directory metadata
+work, physical disk traffic, whole-app CPU and battery impact were not
+measured. The 0.8.1 shared cache cleared all entries when inserting
+after it exceeds 2,000 entries. Each provider can scan up to 1,500 files.
+
+## Historical development matrix — 2026-11-02
 
 Scope: workspace/onboarding, transparent native glass, agent activity,
 project tracking, AI summaries and release checks after 0.6.0. This is a

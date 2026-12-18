@@ -371,8 +371,22 @@ struct RunChecks {
             model.refreshUsage()
             try await waitFor { !model.refreshing }
             precondition(model.usage.today.total == 333 && model.localReadFailed)
+            let lastGood = model.localStatus[.claude]?.succeededAt
+            model.changeProvider(.codex)
+            model.changeProvider(.claude)
+            precondition(model.localReadFailed && model.localStatus[.claude]?.showingPrevious == true)
+            precondition(lastGood != nil && model.localStatus[.claude]?.succeededAt == lastGood)
+            service.failScan = false
+            model.resumeUsageUpdates()
+            try await waitFor { !model.refreshing }
+            check("Provider-specific failures survive switching and clear after wake and recovery") {
+                precondition(!model.localReadFailed && model.usage.today.total == 333)
+                precondition(model.localStatus[.claude]?.showingPrevious == false)
+                precondition(model.usageByProvider[.codex]?.today.total == 111)
+            }
             model.changeProvider(.codex)
             model.trackingEnabled = false
+            precondition(model.localStatus.isEmpty)
             precondition(service.liveCount == 0 && !model.liveAutoRefreshEnabled)
             model.liveAutoRefreshEnabled = true
             try await waitFor { !model.liveCodexLoading }

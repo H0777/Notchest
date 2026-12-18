@@ -12,7 +12,8 @@ struct UsageAlertPolicy {
         for window in windows {
             guard (window.resetsAt ?? .distantFuture) > now else { continue }
             let reset = window.resetsAt?.timeIntervalSince1970 ?? Calendar.current.startOfDay(for: now).timeIntervalSince1970
-            let key = "\(window.minutes):\(Int(reset))"
+            guard let seconds = Int(exactly: reset.rounded(.towardZero)) else { continue }
+            let key = "\(window.minutes):\(seconds)"
             let threshold = window.usedPercent >= 95 ? 95 : window.usedPercent >= 80 ? 80 : nil
             guard let threshold, !emitted.contains("\(key):\(threshold)") else { continue }
             emitted.insert("\(key):80")

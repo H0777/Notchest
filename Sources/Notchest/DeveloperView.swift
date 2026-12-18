@@ -112,9 +112,13 @@ struct DeveloperView: View {
                         HStack {
                             Label(app.text("تلقائي · كل 5 ثوانٍ", "Auto · every 5 seconds"), systemImage: "arrow.triangle.2.circlepath")
                             Spacer()
-                            if let scanned = dev.usage.scannedAt {
+                            if let scanned = dev.localStatus[dev.provider]?.attemptedAt ?? dev.usage.scannedAt {
                                 Text(app.text("آخر قراءة: ", "Last checked: ")) + Text(scanned, style: .relative)
                             }
+                        }
+                        if let status = dev.localStatus[dev.provider], status.failed || status.partial,
+                           let success = status.succeededAt {
+                            Text(app.text("آخر قراءة كاملة: ", "Last complete scan: ")) + Text(success, style: .relative)
                         }
                         if let event = dev.usage.lastEventAt {
                             Text(app.text("آخر نشاط مسجّل: ", "Last recorded activity: ")) + Text(event, style: .relative)
@@ -146,7 +150,7 @@ struct DeveloperView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(provider.rawValue).font(.system(size: 13, weight: .semibold))
-                    Text(usageSummaryStatus(snapshot))
+                    Text(usageSummaryStatus(snapshot, provider: provider))
                         .font(.system(size: 11))
                         .foregroundStyle(NotchestPalette.secondary)
                         .lineLimit(1)
@@ -196,7 +200,7 @@ struct DeveloperView: View {
         HStack(spacing: 10) {
             metric(app.text("رموز اليوم", "Tokens today"), value: short(dev.usage.today.total), detail: app.text("دخل + خرج، متضمّنًا الكاش", "Input and output, including cache"))
             metric(app.text("آخر 7 أيام", "Last 7 days"), value: short(dev.usage.week.total), detail: app.text("من السجلّات المقروءة", "From scanned logs"))
-            metric(app.text("إعادة استخدام الكاش اليوم", "Input cache today"), value: dev.usage.today.input > 0 ? "\(Int(Double(dev.usage.today.cached) / Double(dev.usage.today.input) * 100))%" : "—", detail: app.text("\(short(dev.usage.today.output)) رموز خرج", "\(short(dev.usage.today.output)) output tokens"))
+            metric(app.text("إعادة استخدام الكاش اليوم", "Input cache today"), value: dev.usage.today.input > 0 ? "\(Int(min(1, Double(dev.usage.today.cached) / Double(dev.usage.today.input)) * 100))%" : "—", detail: app.text("\(short(dev.usage.today.output)) رموز خرج", "\(short(dev.usage.today.output)) output tokens"))
         }
     }
 
@@ -205,8 +209,9 @@ struct DeveloperView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(app.text("حدود السجلّات المحلية", "Limits from local logs"))
                     .font(.system(size: 12, weight: .semibold))
-                if let primary = dev.usage.primary { window(primary) }
-                if let secondary = dev.usage.secondary { window(secondary) }
+                let stale = dev.localReadFailed || dev.usage.partial || (dev.usage.observedAt.map { app.now.timeIntervalSince($0) > 120 } ?? true)
+                if let primary = dev.usage.primary { window(primary, stale: stale) }
+                if let secondary = dev.usage.secondary { window(secondary, stale: stale) }
                 if dev.usage.primary == nil && dev.usage.secondary == nil {
                     Text(app.text("حدود الحساب غير متاحة في هذه السجلّات", "Account limits are unavailable in these logs"))
                         .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
@@ -236,9 +241,13 @@ struct DeveloperView: View {
         .notchestPanel(cornerRadius: 13)
     }
 
-    private func usageSummaryStatus(_ snapshot: UsageSnapshot?) -> String {
+    private func usageSummaryStatus(_ snapshot: UsageSnapshot?, provider: AIProvider) -> String {
         guard dev.trackingEnabled else { return app.text("القراءة متوقفة", "Tracking paused") }
         guard let snapshot else { return app.text("بانتظار القراءة", "Waiting for scan") }
+        if snapshot.fileCount > 0, let status = dev.localStatus[provider] {
+            if status.showingPrevious { return app.text("تعذّر التحديث · بيانات سابقة", "Update failed · previous data") }
+            if status.partial { return app.text("قراءة جزئية", "Partial scan") }
+        }
         if snapshot.missingDirectory { return app.text("اختر مجلّد السجلات", "Choose log folder") }
         if snapshot.fileCount == 0 {
             if snapshot.unreadableFiles > 0 { return app.text("تعذّرت قراءة السجلات", "Could not read logs") }
@@ -414,7 +423,7 @@ struct DeveloperView: View {
                     }
                 }
             } else { ScrollView {
-                Text(dev.gitOutput.isEmpty ? app.text("اختر مجلّد المشروع، ثم اقرأ الفرع والتغييرات وآخر الالتزامات.", "Choose a project folder to read its branch, changes and recent commits.") : dev.gitOutput)
+                Text(dev.gitError ?? (dev.gitOutput.isEmpty ? app.text("اختر مجلّد المشروع، ثم اقرأ الفرع والتغييرات وآخر الالتزامات.", "Choose a project folder to read its branch, changes and recent commits.") : dev.gitOutput))
                     .font(.system(size: 11, design: .monospaced)).textSelection(.enabled).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(13)
             }.frame(maxWidth: .infinity, maxHeight: .infinity).notchestPanel(cornerRadius: 12).environment(\.layoutDirection, .leftToRight) }

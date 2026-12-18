@@ -172,7 +172,7 @@ struct IslandView: View {
                     .environment(\.layoutDirection, .leftToRight)
                     .padding(.trailing, 6)
             }
-            iconButton(model.pinned ? "pin.fill" : "pin", label: model.text("تثبيت اللوحة", "Pin island"), selected: model.pinned) {
+            iconButton(model.pinned ? "pin.fill" : "pin", label: model.pinned ? model.text("إلغاء تثبيت اللوحة", "Unpin island") : model.text("تثبيت اللوحة", "Pin island"), selected: model.pinned) {
                 model.pinned.toggle()
             }
             iconButton("magnifyingglass", label: model.text("لوحة الأوامر", "Command palette"), selected: model.paletteVisible) { model.paletteVisible.toggle(); activate() }
@@ -279,7 +279,7 @@ struct IslandView: View {
         case .planner:
             let count = planner.visibleTasks(in: .today, at: model.now).count
             dashboardCard(icon: "checklist", title: model.text("مهام اليوم", "Today's tasks"),
-                          value: count == 0 ? model.text("أضف مهمة", "Add a task") : model.text("\(count) مهام مفتوحة", "\(count) open tasks"), color: NotchestPalette.mint) { model.select(.planner) }
+                          value: planner.storage.issue != nil ? model.text("راجع بيانات المهام", "Review saved tasks") : count == 0 ? model.text("أضف مهمة", "Add a task") : model.text("\(count) مهام مفتوحة", "\(count) open tasks"), color: NotchestPalette.mint) { model.select(.planner) }
         }
     }
 
@@ -357,7 +357,7 @@ struct IslandView: View {
     }
 
     private var currentFocusTask: PlannerTask? {
-        guard !model.stopwatchMode, let taskID = model.clock.taskID else { return nil }
+        guard planner.storage.issue == nil, !model.stopwatchMode, let taskID = model.clock.taskID else { return nil }
         return planner.tasks.first(where: { $0.id == taskID })
     }
 
@@ -519,6 +519,7 @@ struct IslandView: View {
             Image(systemName: icon).font(.system(size: 12, weight: .medium)).foregroundStyle(selected ? notchestAccent : .white.opacity(0.8))
                 .frame(width: 32, height: 32).notchestGlass(selected: selected, radius: 12)
         }.buttonStyle(NotchestPressStyle()).help(label).accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func accentButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {

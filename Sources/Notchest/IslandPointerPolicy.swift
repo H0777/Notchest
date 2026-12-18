@@ -7,6 +7,7 @@ struct IslandPointerPolicy {
     private(set) var deadline: TimeInterval?
     private(set) var waitingForExit = false
     private var typingUntil: TimeInterval?
+    private var navigationUntil: TimeInterval?
     var needsCompactTracking: Bool { waitingForExit || deadline != nil }
 
     mutating func transitioned(expanded: Bool, inside: Bool, now: TimeInterval) {
@@ -14,15 +15,21 @@ struct IslandPointerPolicy {
         waitingForExit = !expanded && inside
         deadline = expanded && !inside ? now + 3 : nil
         typingUntil = nil
+        navigationUntil = nil
     }
 
     mutating func receivedEditorKey(at now: TimeInterval) {
         typingUntil = now + 2.5
     }
 
+    mutating func receivedNavigationKey(at now: TimeInterval) {
+        navigationUntil = now + 3
+    }
+
     mutating func evaluate(expanded: Bool, inside: Bool, hoverEnabled: Bool, holdOpen: Bool,
                            editorFocused: Bool = false, now: TimeInterval) -> Action? {
         if !inside { waitingForExit = false }
+        if inside || !expanded { navigationUntil = nil }
         let pending: Action
         if expanded && !inside && !holdOpen {
             pending = .close
@@ -34,12 +41,15 @@ struct IslandPointerPolicy {
         }
         let due = deadline ?? now + (pending == .open ? 0.18 : 0.60)
         deadline = due
-        guard now >= due, pending != .close || !editorFocused || (typingUntil ?? now) <= now else { return nil }
+        guard now >= due else { return nil }
+        if pending == .close, let next = nextCheck(editorFocused: editorFocused), now < next { return nil }
         deadline = nil
         return pending
     }
 
     func nextCheck(editorFocused: Bool) -> TimeInterval? {
-        deadline.map { editorFocused ? max($0, typingUntil ?? $0) : $0 }
+        guard let deadline else { return nil }
+        let typingDeadline = editorFocused ? typingUntil ?? deadline : deadline
+        return max(deadline, typingDeadline, navigationUntil ?? deadline)
     }
 }

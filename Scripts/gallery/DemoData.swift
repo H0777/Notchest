@@ -16,6 +16,7 @@ import Foundation
         defaults.set(false, forKey: "automaticUpdateChecks")
         defaults.set(false, forKey: "watchProjectActions")
         defaults.removeObject(forKey: "plannerTasks.v1")
+        defaults.removeObject(forKey: "plannerTasks.v1.lastGood")
         let dev = DeveloperModel(scanUsage: { provider, _ in GalleryDemo.usageFixture(provider) }, fetchLive: {
             CodexLiveSnapshot(primary: UsageWindow(usedPercent: 28, minutes: 300, resetsAt: Date().addingTimeInterval(3600)), secondary: UsageWindow(usedPercent: 42, minutes: 10080, resetsAt: Date().addingTimeInterval(86400)), lifetimeTokens: nil, fetchedAt: Date())
         })

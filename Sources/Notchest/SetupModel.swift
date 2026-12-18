@@ -32,9 +32,19 @@ enum ToolProcess {
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
         defer { deadline.cancel(); try? output.fileHandleForReading.close() }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        // Drain the pipe so the child can exit, but retain at most 1 MB.
+        var data = Data()
+        do {
+            while let chunk = try output.fileHandleForReading.read(upToCount: 65_536), !chunk.isEmpty {
+                try Task.checkCancellation()
+                data.append(chunk.prefix(1_000_000 - data.count))
+            }
+        } catch {
+            if process.isRunning { process.terminate() }
+            throw error
+        }
         process.waitUntilExit()
-        return (process.terminationStatus, Data(data.prefix(1_000_000)))
+        return (process.terminationStatus, data)
     }
 }
 

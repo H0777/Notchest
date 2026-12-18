@@ -12,6 +12,36 @@ open dist/Notchest.app
 The script samples `ps` once per second and reports average CPU and peak RSS
 of the running app.
 
+## 0.8.2 candidate · build 13
+
+Apple M4, macOS 27.3. Isolated release bundles with separate preference
+domains, onboarding complete, panel collapsed. Hover, clipboard tracking,
+local and live usage scans, automatic update checks and Actions watching
+were disabled. Sample each PID once a second with `ps`. Each CPU value
+is the average of the samples in one window. Each RSS value is its peak.
+
+| Scenario | Build | Average CPU per window (%) | Peak RSS per window (MiB) |
+| --- | --- | --- | --- |
+| Separate processes, three successive 60 s windows | 0.8.1 | 1.16, 0.48, 0.11 | 89.78, 89.72, 76.89 |
+| Same method | 0.8.2 initial candidate | 3.30, 0.16, 2.14 | 89.67, 80.34, 80.34 |
+| Both running together, three successive 30 s windows | 0.8.1 | 0.12, 1.08, 3.03 | 90.03, 89.73, 81.17 |
+| Same paired run | 0.8.2 final candidate | 0.50, 0.40, 0.68 | 91.11, 84.28, 75.47 |
+
+Sampling began 7 seconds after launch for the separate runs and 12 seconds
+after launch for the paired run. The initial candidate preceded final
+draft and collection guards and the test monitor change. Development
+activity continued during sampling. The CPU ordering reversed between
+experiments. These short observations cannot establish a CPU improvement
+or estimate battery life. Longer quiet runs with the island open and closed,
+tracking enabled and wakeup profiling are still due.
+
+### Log reader regression test
+
+With 1,100 stable JSONL files per provider, the second and third scans each
+reread 314,579 payload bytes on 0.8.1. Both read zero payload bytes on 0.8.2.
+Weekly totals stayed at 606,650 tokens per provider. The scanner still
+enumerates directories and checks metadata. See [validation](Docs/VALIDATION.md).
+
 ## Baseline — 2026-10-28 (Apple Silicon, macOS 27)
 
 | Scenario | Average CPU | Peak memory |

@@ -3,6 +3,15 @@
 All notable changes to Notchest are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.2] — 2026-12-18
+
+- Protect unreadable and externally modified tasks and bookmarks. Offer local recovery and preserve drafts on failed saves.
+- Keep newer clipboard contents when image recognition finishes late. Report empty and failed recognition separately.
+- Recheck automatic collapse after interaction ends and extend keyboard navigation time.
+- Ignore late Git and pull request responses after switching folders or views. Limit captured tool output.
+- Track scan health per AI provider, reuse stable JSONL files and pause hidden system probes.
+- Add an optional local diagnostics preview. See [release notes](Releases/0.8.2.md).
+
 ## [0.8.1] — 2026-12-08
 
 ### Fixed

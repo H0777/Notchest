@@ -15,8 +15,22 @@ final class IslandPanel: NSPanel {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let model = AppModel()
-    private var panel: IslandPanel!
+    private let model: AppModel
+    private let pointerPosition: () -> CGPoint
+    private let uptime: () -> TimeInterval
+    private let mousePressed: () -> Bool
+    private(set) var panel: IslandPanel!
+
+    init(model: AppModel, pointerPosition: @escaping () -> CGPoint = { NSEvent.mouseLocation },
+         mousePressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons != 0 },
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.model = model
+        self.pointerPosition = pointerPosition
+        self.uptime = uptime
+        self.mousePressed = mousePressed
+        super.init()
+    }
+
     private var backdrop: NotchestWindowBackdrop?
     private var statusItem: NSStatusItem!
     private var subscriptions = Set<AnyCancellable>()
@@ -37,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupPanel()
+        observePresentation()
         setupMainMenu()
         setupMenu()
         setupHotKey()
@@ -75,6 +90,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.tools.notify = { [weak self] message in self?.model.showToast(message) }
         model.tools.collapse = { [weak self] in self?.model.expanded = false }
         model.tools.start()
+        observePreferences()
+        installEventMonitoring()
+        if !model.setupCompleted {
+            model.showingSetup = true
+            model.expanded = true
+        }
+        resizePanel(animate: false)
+        panel.orderFrontRegardless()
+        reconcilePointer()
+    }
+
+    func observePresentation() {
         model.$expanded.removeDuplicates().dropFirst().sink { [weak self] expanded in
             // @Published emits before assignment. Geometry and hover callbacks must see
             // the same state, even if two shortcuts arrive on the same run-loop turn.
@@ -89,6 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.model.expanded || self.compactHovering || self.pointerPolicy.needsCompactTracking else { return }
             self.reconcilePointer()
         }.store(in: &subscriptions)
+        // Re-evaluate after holds end even when the pointer has stopped moving.
+        Publishers.CombineLatest4(model.$pinned, model.$showingSetup, model.$dropTargeted, model.$plannerDictationActive)
+            .dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reconcilePointer() }
+            .store(in: &subscriptions)
+    }
+
+    private func observePreferences() {
         model.$islandPreferences.removeDuplicates().dropFirst().sink { [weak self] _ in
             // Sliders track the pointer directly; animating every intermediate value adds lag.
             DispatchQueue.main.async {
@@ -105,6 +139,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let self { self.panel.title = self.model.text("Notchest · Notchest", "Notchest") }
             }
         }.store(in: &subscriptions)
+    }
+
+    private func installEventMonitoring() {
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(accessibilityDisplayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(menuBegan(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
@@ -116,9 +153,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return event
             }
             guard event.window === self.panel, !self.interactingWithDialogOrMenu else { return event }
-            if self.model.expanded && self.editorHasFocus {
-                self.pointerPolicy.receivedEditorKey(at: ProcessInfo.processInfo.systemUptime)
-                self.reconcilePointer()
+            if self.model.expanded {
+                let now = self.uptime()
+                self.recordKey(at: now, navigates: event.keyCode == kVK_Tab || event.modifierFlags.contains(.command))
             }
             // A real terminal owns its Escape and control sequences while it has focus.
             if self.model.tab == .developer, self.model.developer.section == .terminal,
@@ -138,16 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
-        if !model.setupCompleted {
-            model.showingSetup = true
-            model.expanded = true
-        }
-        resizePanel(animate: false)
-        panel.orderFrontRegardless()
-        reconcilePointer()
     }
 
-    private func setupPanel() {
+    func setupPanel() {
         chooseScreen()
         measureScreen()
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -242,18 +272,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { frame = model.display.windowFrame(preferences: preferences, expanded: false) }
         let corners = IslandCornerGeometry(compactHeight: model.display.size(preferences: preferences, expanded: false).height,
                                            expandedHeight: model.display.size(preferences: preferences, expanded: true).height)
-        return IslandOutline.contains(NSEvent.mouseLocation, in: frame, radius: corners.radius(at: frame.height))
+        return IslandOutline.contains(pointerPosition(), in: frame, radius: corners.radius(at: frame.height))
     }
 
     private func presentationChanged(expanded: Bool) {
         compactHovering = false
-        pointerPolicy.transitioned(expanded: expanded, inside: pointerInside(expanded: expanded), now: ProcessInfo.processInfo.systemUptime)
+        pointerPolicy.transitioned(expanded: expanded, inside: pointerInside(expanded: expanded), now: uptime())
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor); self.outsideClickMonitor = nil }
-        if expanded {
+        if expanded && eventMonitor != nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
                 self?.dismissForOutsideClick()
             }
-        } else if panel.isKeyWindow {
+        } else if !expanded && panel.isKeyWindow {
             panel.makeFirstResponder(nil)
             panel.resignKey()
         }
@@ -274,17 +304,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isKeyWindow && (focusedTextEditor != nil || panel.firstResponder is SwiftTerm.TerminalView)
     }
 
-    private func reconcilePointer() {
+    func recordKey(at now: TimeInterval, navigates: Bool) {
+        if editorHasFocus { pointerPolicy.receivedEditorKey(at: now) }
+        if !editorHasFocus || navigates { pointerPolicy.receivedNavigationKey(at: now) }
+        reconcilePointer()
+    }
+
+    private var protectedInteraction: Bool {
+        model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive ||
+            (panel.isKeyWindow && (panel.firstResponder as? NSTextInputClient)?.hasMarkedText() == true)
+    }
+
+    func reconcilePointer() {
         guard let panel, panel.isVisible else { return }
         let expanded = model.expanded
         let inside = pointerInside(expanded: expanded)
-        let available = !interactingWithDialogOrMenu && NSEvent.pressedMouseButtons == 0
-        let composingText = panel.isKeyWindow && (panel.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
-        let hold = model.pinned || model.showingSetup || model.dropTargeted || model.plannerDictationActive || !available
-            || composingText
+        let available = !interactingWithDialogOrMenu && !mousePressed()
+        let hold = protectedInteraction || !available
         let action = pointerPolicy.evaluate(expanded: expanded, inside: inside,
                                             hoverEnabled: model.hoverEnabled && available,
-                                            holdOpen: hold, editorFocused: editorHasFocus, now: ProcessInfo.processInfo.systemUptime)
+                                            holdOpen: hold, editorFocused: editorHasFocus, now: uptime())
         if let action {
             model.expanded = action == .open
         } else {
@@ -306,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pointerTimer = nil
         scheduledDeadline = deadline
         if let deadline {
-            let timer = Timer(timeInterval: max(0, deadline - ProcessInfo.processInfo.systemUptime), repeats: false) { [weak self] _ in
+            let timer = Timer(timeInterval: max(0, deadline - uptime()), repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.scheduledDeadline = nil
                     self?.reconcilePointer()
@@ -318,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func dismissForOutsideClick() {
-        guard model.expanded, !model.pinned, !interactingWithDialogOrMenu, !model.dropTargeted,
+        guard model.expanded, !protectedInteraction, !interactingWithDialogOrMenu,
               !pointerInside(expanded: true) else { return }
         model.expanded = false
     }
@@ -454,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct NotchestApplication {
     @MainActor static func main() {
         let application = NSApplication.shared
-        let delegate = AppDelegate()
+        let delegate = AppDelegate(model: AppModel())
         application.delegate = delegate
         application.setActivationPolicy(.accessory)
         application.run()

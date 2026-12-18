@@ -63,7 +63,7 @@ final class NativeTools: ObservableObject {
     @Published var micMuted: Bool?
     @Published var outputs: [AudioOutput] = []
     @Published var selectedOutput: AudioDeviceID = 0
-    @Published var cpuPercent: Double = 0
+    @Published var cpuPercent: Double?
     @Published var memoryPercent: Double = 0
     @Published var freeDiskGB: Double = 0
     @Published var result = ""
@@ -106,19 +106,34 @@ final class NativeTools: ObservableObject {
     private var workspaceObserver: NSObjectProtocol?
 
     func start() {
-        refreshSystem()
+        guard workspaceObserver == nil else { return }
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
             Task { @MainActor in self?.lastExternalApp = app }
         }
         lastExternalApp = NSWorkspace.shared.frontmostApplication
-        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshSystem() } }
+    }
+
+    func setSystemMonitoring(_ visible: Bool) {
+        guard visible != (timer != nil), !visible || workspaceObserver != nil else { return }
+        if !visible {
+            timer?.invalidate()
+            timer = nil
+            previousTicks = nil
+            cpuPercent = nil
+            return
+        }
+        refreshSystem()
+        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshSystem() }
+        }
     }
 
     func stop() {
-        timer?.invalidate()
+        setSystemMonitoring(false)
         stopMusic()
         if let workspaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver) }
+        workspaceObserver = nil
         mirror?.stop()
     }
 
@@ -241,32 +256,52 @@ final class NativeTools: ObservableObject {
         }
     }
 
-    func copyResult(_ text: String) {
+    func copyResult(_ text: String, to pasteboard: NSPasteboard = .general) {
         result = text
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        notify?(ServiceText("تم النسخ", "Copied").resolved(arabicUI: arabicUI))
+        pasteboard.clearContents()
+        let message = pasteboard.setString(text, forType: .string)
+            ? ServiceText("تم النسخ", "Copied")
+            : ServiceText("تعذّر النسخ. انسخ النص من النتيجة.", "Copy failed. Copy the text from the result.")
+        notify?(message.resolved(arabicUI: arabicUI))
     }
 
     func recognizeClipboardImage() {
+        guard !busy else { return }
+        let changes = NSPasteboard.general.changeCount
         guard let image = NSImage(pasteboard: .general), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             notify?(ServiceText("انسخ صورة أولًا", "Copy an image first").resolved(arabicUI: arabicUI)); return
         }
         busy = true
         Task { [weak self] in
-            let output: String = await Task.detached(priority: .userInitiated) {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.automaticallyDetectsLanguage = true
-                do {
+            let output = await Task.detached(priority: .userInitiated) {
+                Result { () throws -> String in
+                    let request = VNRecognizeTextRequest()
+                    request.recognitionLevel = .accurate
+                    request.automaticallyDetectsLanguage = true
                     try VNImageRequestHandler(cgImage: cg).perform([request])
                     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-                } catch { return "OCR: \(error.localizedDescription)" }
+                }
             }.value
             self?.busy = false
-            if output.isEmpty { self?.notify?(ServiceText("لم يُعثر على نص", "No text detected").resolved(arabicUI: self?.arabicUI ?? true)) }
-            else { self?.copyResult(output) }
+            self?.finishRecognition(output, changeCount: changes, pasteboard: .general)
         }
+    }
+
+    func finishRecognition(_ output: Result<String, Error>, changeCount: Int, pasteboard: NSPasteboard) {
+        let message: ServiceText
+        switch output {
+        case .failure:
+            message = ServiceText("تعذّر استخراج النص. جرّب صورة أخرى.", "Text recognition failed. Try another image.")
+        case .success(let text) where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+            message = ServiceText("لم يُعثر على نص", "No text detected")
+        case .success(let text) where changeCount != pasteboard.changeCount:
+            result = text
+            message = ServiceText("تغيّرت الحافظة. النص متاح في النتيجة.", "Clipboard changed. Text is available in the result.")
+        case .success(let text):
+            copyResult(text, to: pasteboard)
+            return
+        }
+        notify?(message.resolved(arabicUI: arabicUI))
     }
 
     func screenshot(addToShelf: @escaping (URL) -> Void) {
