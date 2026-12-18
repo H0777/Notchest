@@ -17,9 +17,16 @@ struct TokenTally: Equatable {
     var input = 0
     var cached = 0
     var output = 0
-    var total: Int { input + output }
+    // Counts come from external log files. Do not let a malformed counter
+    // overflow the process when combining records or rendering the summary.
+    static func sum(_ lhs: Int, _ rhs: Int) -> Int {
+        let (total, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? Int.max : total
+    }
+
+    var total: Int { Self.sum(input, output) }
     static func + (lhs: Self, rhs: Self) -> Self {
-        TokenTally(input: lhs.input + rhs.input, cached: lhs.cached + rhs.cached, output: lhs.output + rhs.output)
+        TokenTally(input: sum(lhs.input, rhs.input), cached: sum(lhs.cached, rhs.cached), output: sum(lhs.output, rhs.output))
     }
 }
 
@@ -69,11 +76,21 @@ enum UsageReader {
         var lastEventAt: Date?
     }
     private static let cacheLock = NSLock()
-    private static var cache: [String: ParsedFile] = [:]
+    // Each provider owns one working set. Only a completed, current scan may
+    // replace it. Files outside the most recent 1,500 fall out naturally.
+    private static let fileLimit = 1_500
+    private static var cache: [AIProvider: [String: ParsedFile]] = [:]
+    private static var generations: [AIProvider: UUID] = [:]
 
     static func scan(provider: AIProvider, directory: URL, now: Date = Date()) -> UsageSnapshot {
         var snapshot = UsageSnapshot()
         snapshot.scannedAt = now
+        let generation = UUID()
+        let previous = cacheLock.withLock {
+            generations[provider] = generation
+            return cache[provider] ?? [:]
+        }
+        var next: [String: ParsedFile] = [:]
         let fm = FileManager.default
         guard fm.fileExists(atPath: directory.path) else { snapshot.missingDirectory = true; return snapshot }
         var enumerationErrors = 0
@@ -89,8 +106,8 @@ enum UsageReader {
             files.append((url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0))
         }
         snapshot.unreadableFiles += enumerationErrors
-        files.sort { $0.1 > $1.1 }
-        if files.count > 1500 { snapshot.partial = true }
+        files.sort { $0.1 == $1.1 ? $0.0.path < $1.0.path : $0.1 > $1.1 }
+        if files.count > fileLimit { snapshot.partial = true }
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: day)!
@@ -99,17 +116,15 @@ enum UsageReader {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let fallbackFormatter = ISO8601DateFormatter()
 
-        for (file, modified, size) in files.prefix(1500) {
+        for (file, modified, size) in files.prefix(fileLimit) {
             if Task.isCancelled { return snapshot }
             // Old unmodified transcripts cannot contribute to this seven-day view.
             if modified < weekStart { continue }
             guard size < 1024 * 1024 * 1024 else { snapshot.partial = true; continue }
             let attributes = try? fm.attributesOfItem(atPath: file.path)
             let identity = "\(attributes?[.systemNumber] ?? 0):\(attributes?[.systemFileNumber] ?? 0)"
-            let key = provider.rawValue + file.path
-            cacheLock.lock()
-            let cached = cache[key]
-            cacheLock.unlock()
+            let key = file.path
+            let cached = previous[key]
             let parsed: ParsedFile
             if let cached, cached.identity == identity, cached.modified == modified, cached.size == size, cached.weekStart == weekStart {
                 parsed = cached
@@ -126,21 +141,24 @@ enum UsageReader {
                 } catch {
                     snapshot.unreadableFiles += 1
                     // Keep the last good contribution during a transient read failure.
-                    if let cached { merge(cached, into: &snapshot, entries: &entries, weekStart: weekStart, now: now) }
+                    if let cached, cached.identity == identity, cached.weekStart == weekStart {
+                        next[key] = cached
+                        merge(cached, into: &snapshot, entries: &entries, weekStart: weekStart, now: now)
+                    }
                     continue
                 }
-                cacheLock.lock()
-                if cache.count > 2000 { cache.removeAll() }
-                cache[key] = parsed
-                cacheLock.unlock()
             }
+            next[key] = parsed
             merge(parsed, into: &snapshot, entries: &entries, weekStart: weekStart, now: now)
+        }
+        cacheLock.withLock {
+            if !Task.isCancelled, generations[provider] == generation { cache[provider] = next }
         }
         var daily: [Date: Int] = [:]
         for entry in entries.values {
             snapshot.week = snapshot.week + entry.tally
             let entryDay = calendar.startOfDay(for: entry.date)
-            daily[entryDay, default: 0] += entry.tally.total
+            daily[entryDay] = TokenTally.sum(daily[entryDay, default: 0], entry.tally.total)
             if entryDay == day { snapshot.today = snapshot.today + entry.tally }
         }
         snapshot.eventCount = entries.count
@@ -231,7 +249,7 @@ enum UsageReader {
         } else {
             guard object["type"] as? String == "assistant", let message = object["message"] as? [String: Any], let usage = message["usage"] as? [String: Any], date >= weekStart, date <= now.addingTimeInterval(60) else { return }
             let cached = integer(usage["cache_read_input_tokens"])
-            let input = integer(usage["input_tokens"]) + cached + integer(usage["cache_creation_input_tokens"])
+            let input = TokenTally.sum(TokenTally.sum(integer(usage["input_tokens"]), cached), integer(usage["cache_creation_input_tokens"]))
             let tally = TokenTally(input: input, cached: cached, output: integer(usage["output_tokens"]))
             let key = message["id"] as? String ?? "\(timestamp):\(input):\(tally.output)"
             if parsed.entries[key] == nil || tally.total > parsed.entries[key]!.tally.total { parsed.entries[key] = Entry(date: date, tally: tally, key: key) }

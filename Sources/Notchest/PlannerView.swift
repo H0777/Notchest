@@ -27,7 +27,10 @@ struct PlannerView: View {
     private var calendar: Calendar { .current }
     private var today: Date { calendar.startOfDay(for: app.now) }
     private var tasks: [PlannerTask] { planner.visibleTasks(in: scope, at: app.now, calendar: calendar) }
-    private var canSave: Bool { !app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
+    private var tooLong: Bool {
+        app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).count > PlannerModel.titleLimit
+    }
+    private var canSave: Bool { !tooLong && !app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
     private var canStartFocus: Bool {
         !app.clock.isRunning && app.stopwatchStarted == nil &&
             (app.clock.pausedRemaining <= 0 || app.clock.pausedRemaining >= app.clock.duration)
@@ -36,6 +39,16 @@ struct PlannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             heading
+            if planner.storage.issue != nil {
+                CollectionRecoveryView(app: app, storage: planner.storage, reload: planner.reload, recover: planner.recover)
+            } else {
+                taskList
+            }
+        }
+    }
+
+    private var taskList: some View {
+        VStack(alignment: .leading, spacing: 11) {
             scopeBar
             if scope != .completed || editingID != nil { composer }
             ZStack(alignment: .top) {
@@ -72,8 +85,8 @@ struct PlannerView: View {
         }
         .confirmationDialog(app.text("حذف المهمة؟", "Delete task?"), isPresented: deletionPresented, presenting: pendingDelete) { task in
             Button(app.text("حذف", "Delete"), role: .destructive) {
-                if editingID == task.id { resetDraft() }
                 planner.remove(id: task.id)
+                if planner.storage.issue == nil, editingID == task.id { resetDraft() }
                 pendingDelete = nil
             }
         } message: { task in
@@ -86,19 +99,21 @@ struct PlannerView: View {
             Text(app.text("المهام", "Tasks")).font(.system(size: 23, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            let todayCount = planner.visibleTasks(in: .today, at: app.now, calendar: calendar).count
-            let completedSince = calendar.date(byAdding: .day, value: -6, to: today) ?? today
-            let weekCount = planner.tasks.count { ($0.completedAt ?? .distantPast) >= completedSince }
-            HStack(spacing: 12) {
-                Text(app.text("\(todayCount) مستحقة", "\(todayCount) due"))
-                    .accessibilityLabel(app.text("\(todayCount) مستحقة اليوم أو قبله", "\(todayCount) due today or earlier"))
-                Text(app.text("\(weekCount) مكتملة خلال ٧ أيام", "\(weekCount) done in 7 days"))
+            if planner.storage.issue == nil {
+                let todayCount = planner.visibleTasks(in: .today, at: app.now, calendar: calendar).count
+                let completedSince = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+                let weekCount = planner.tasks.count { ($0.completedAt ?? .distantPast) >= completedSince }
+                HStack(spacing: 12) {
+                    Text(app.text("\(todayCount) مستحقة", "\(todayCount) due"))
+                        .accessibilityLabel(app.text("\(todayCount) مستحقة اليوم أو قبله", "\(todayCount) due today or earlier"))
+                    Text(app.text("\(weekCount) مكتملة خلال ٧ أيام", "\(weekCount) done in 7 days"))
+                }
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(NotchestPalette.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
-            .font(.system(size: 11, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(NotchestPalette.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
         }
     }
 
@@ -178,6 +193,10 @@ struct PlannerView: View {
                 }
                 .buttonStyle(NotchestPressStyle())
                 .disabled(!canSave)
+            }
+            if tooLong {
+                Text(app.text("اختصر العنوان إلى 300 حرف أو أقل.", "Shorten the title to 300 characters or fewer."))
+                    .foregroundStyle(.orange)
             }
             if choosingDate {
                 DatePicker(app.text("موعد المهمة", "Due date"), selection: Binding(

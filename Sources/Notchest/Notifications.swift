@@ -45,9 +45,9 @@ final class NotchestNotifications: NSObject, ObservableObject {
                 if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
                     self.authorized = true
                 } else if settings.authorizationStatus == .notDetermined {
-                    center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-                        Task { @MainActor in self?.authorized = granted }
-                    }
+                    guard self.enabled else { return }
+                    let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+                    self.authorized = self.enabled && granted
                 } else {
                     self.authorized = false
                 }

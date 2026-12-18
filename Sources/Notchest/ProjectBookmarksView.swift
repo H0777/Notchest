@@ -8,6 +8,14 @@ struct ProjectBookmarksView: View {
     private var draft: ProjectBookmarkDraft { app.bookmarkDraft }
 
     var body: some View {
+        if bookmarks.storage.issue != nil {
+            CollectionRecoveryView(app: app, storage: bookmarks.storage, reload: bookmarks.reload, recover: bookmarks.recover)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 9) {
                 Text(draft.editingID == nil ? app.text("إضافة رابط", "Add a link") : app.text("تعديل الرابط", "Edit link"))
@@ -64,8 +72,8 @@ struct ProjectBookmarksView: View {
                     .help(app.text("تعديل الرابط", "Edit link"))
                     .accessibilityLabel(app.text("تعديل الرابط", "Edit link"))
                     Button {
-                        if draft.editingID == item.id { reset() }
                         bookmarks.remove(item)
+                        if bookmarks.storage.issue == nil, draft.editingID == item.id { reset() }
                     } label: { Image(systemName: "trash") }
                     .help(app.text("إزالة الرابط", "Remove link"))
                     .accessibilityLabel(app.text("إزالة الرابط", "Remove link"))

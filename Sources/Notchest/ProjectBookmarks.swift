@@ -21,33 +21,38 @@ final class ProjectBookmarks: ObservableObject {
         case noLongerAvailable
     }
 
-    @Published private(set) var items: [ProjectBookmark]
-    private let defaults: UserDefaults
+    @Published private(set) var storage: LocalCollection<ProjectBookmark>
+    var items: [ProjectBookmark] { storage.items }
 
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let data = defaults.data(forKey: "projectBookmarks.v1")
-        let stored = data.flatMap { try? JSONDecoder().decode([ProjectBookmark].self, from: $0) } ?? []
-        items = stored.filter { Self.webURL($0.url.absoluteString) != nil }
+        storage = LocalCollection(defaults: defaults, key: "projectBookmarks.v1", fields: ["id", "title", "url"]) { items in
+            items.allSatisfy { item in
+                guard let scheme = item.url.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return false }
+                return Self.webURL(item.url.absoluteString) != nil
+            }
+        }
     }
+
+    func reload() { storage.reload() }
+    func recover(usingBackup: Bool) { storage.recover(usingBackup: usingBackup) }
 
     func save(title: String, address: String, editing id: UUID? = nil) throws {
         guard let url = Self.webURL(address), let host = url.host else { throw ValidationError.invalidURL }
         guard !items.contains(where: { $0.id != id && $0.url == url }) else { throw ValidationError.duplicateURL }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let item = ProjectBookmark(id: id ?? UUID(), title: name.isEmpty ? host : name, url: url)
+        var next = items
         if let id {
             guard let index = items.firstIndex(where: { $0.id == id }) else { throw ValidationError.noLongerAvailable }
-            items[index] = item
+            next[index] = item
         } else {
-            items.insert(item, at: 0)
+            next.insert(item, at: 0)
         }
-        persist()
+        guard storage.commit(next) else { throw CocoaError(.fileWriteUnknown) }
     }
 
     func remove(_ item: ProjectBookmark) {
-        items.removeAll { $0.id == item.id }
-        persist()
+        storage.commit(items.filter { $0.id != item.id })
     }
 
     static func webURL(_ address: String) -> URL? {
@@ -66,9 +71,5 @@ final class ProjectBookmarks: ObservableObject {
         parts.host = host
         if parts.path.isEmpty { parts.path = "/" }
         return parts.url
-    }
-
-    private func persist() {
-        if let data = try? JSONEncoder().encode(items) { defaults.set(data, forKey: "projectBookmarks.v1") }
     }
 }

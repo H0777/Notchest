@@ -8,6 +8,10 @@ struct ToolsView: View {
 
     private var motionEnabled: Bool { !reduceMotion && app.islandPreferences.motionEnabled }
 
+    private var needsSystemReadings: Bool {
+        app.expanded && (tools.section == "system" || tools.section == "media")
+    }
+
     var body: some View {
         VStack(spacing: 11) {
             HStack(spacing: 7) {
@@ -36,6 +40,9 @@ struct ToolsView: View {
                 }
             }
         }
+        .onAppear { tools.setSystemMonitoring(needsSystemReadings) }
+        .onChange(of: needsSystemReadings) { tools.setSystemMonitoring($0) }
+        .onDisappear { tools.setSystemMonitoring(false) }
     }
 
     @ViewBuilder private var sectionContent: some View {
@@ -68,7 +75,7 @@ struct ToolsView: View {
     private var system: some View {
         VStack(spacing: 12) {
             HStack(spacing: 9) {
-                stat("CPU", value: "\(Int(tools.cpuPercent))%", icon: "cpu")
+                stat("CPU", value: tools.cpuPercent.map { "\(Int($0))%" } ?? "—", icon: "cpu")
                 stat(app.text("الذاكرة", "MEMORY"), value: "\(Int(tools.memoryPercent))%", icon: "memorychip")
                 stat(app.text("مساحة فارغة", "DISK FREE"), value: "\(Int(tools.freeDiskGB)) GB", icon: "internaldrive")
             }

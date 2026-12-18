@@ -12,7 +12,7 @@ for name in ['Package.swift', 'build.sh']:
 source = copy / 'Sources' / 'Notchest'
 shutil.copy2(Path(__file__).with_name('DemoData.swift'), source / 'GalleryDemo.swift')
 p = source / 'NotchestApp.swift'
-s = p.read_text().replace('private let model = AppModel()', 'private let model = GalleryDemo.makeModel()')
+s = p.read_text().replace('AppDelegate(model: AppModel())', 'AppDelegate(model: GalleryDemo.makeModel())')
 assert 'GalleryDemo.makeModel()' in s
 s = s.replace('        setupHotKey()', '        GalleryDemo.apply(model)')
 for line in ['        model.developer.start()\n', '        model.monitor.start()\n', '        model.weather.start()\n', '        model.tools.start()\n', '        model.updates.start()\n', '        model.project.start()\n']:

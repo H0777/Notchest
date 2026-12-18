@@ -1,53 +1,40 @@
-# Notchest delivery roadmap
+# Notchest roadmap after 0.8.1
 
-Based on the Notchest 0.5 baseline. This document proposes future work; it is
-a plan, not a promise, and items may change as releases validate them.
+[خطة التنفيذ بالعربية](ROADMAP.ar.md) · [Validation evidence](Docs/VALIDATION.md) · [Performance history](PERFORMANCE.md)
 
-## Product target
+The [0.8.1 release](Releases/0.8.1.md) improved automatic collapse and draft
+retention. The next goal is a notch that responds reliably, stays quiet when
+idle and shows trustworthy usage data. English remains the default and Arabic
+is optional. The version numbers and six-week schedule below are proposals.
 
-Ship a reliable 1.0 focused on the Mac island, developer tools, and AI usage
-visibility. English remains the default interface; Arabic remains optional.
-Advanced audio, hardware, and system integrations follow separate feasibility
-gates.
+The [0.8.2 release](Releases/0.8.2.md) implements the recovery, clipboard, Git and dismissal changes. Per-provider caching, scan health and visibility-based system polling moved forward from 0.8.3. See [remaining manual checks](Docs/VALIDATION.md) for additional coverage.
 
-## Current development direction — 2026-11-02
+## Delivery order
 
-The owner approved onboarding, project/agent activity, better AI summaries,
-workspace presets, reliability work and a more transparent Liquid Glass
-surface. These are being validated in the development branch after 0.6.0.
-See [integration setup](Docs/INTEGRATIONS.md) and the
-[validation matrix](Docs/VALIDATION.md).
-
-**Deferred by owner:** Developer ID signing and Apple notarization until an
-Apple Developer account is ready. Release checks can be used now; unattended
-installation remains deferred with the distribution trust work.
-
-## Current gaps
-
-- Visual polish is implemented, but screen configurations, sleep/wake, older
-  systems, and hardware combinations still need validation.
-- Core service messages now follow the selected language. OS-provided errors
-  and already-displayed errors or activity entries still need consistent
-  handling when the language changes during a session.
-- Cursor/Copilot, trustworthy cost reporting, and additional provider connectors are incomplete. Native task-state hooks are
-  observers; approvals remain in their original coding tools.
-- Daily integrations need account, permission, offline, and
-  unsupported-device testing.
-- Developer-ID signing, notarization, and automatic updates are not
-  configured yet.
-
-## Milestones
-
-| Milestone | Deliverable | Exit criterion |
+| Target | Work | Evidence required |
 | --- | --- | --- |
-| M1 — 0.6 Reliability | Window clipping and display validation, complete language handling, independent live limits, performance baseline | Core UI cases pass in both languages and live limits work without local logs |
-| M2 — 0.7 Developer workspace | Provider data states, GitHub setup, documented activity sender, eligible integrations and hook events | Each supported connector handles successful, unavailable, unauthorized, and stale-data states |
-| M3 — 0.8 Daily tools | Real music and lyrics, weather and stocks, translation, permission and file/device integration tests | Every supported tool has recorded real integration evidence and actionable errors |
-| M4 — 0.9 Beta | Screen and system matrix, optional Intel validation, regression and soak tests, tester feedback | No known crash or data-loss blocker; published support claims match the tested matrix |
-| M5 — 1.0 Distribution | Developer ID, notarization, installation and upgrade validation, signed update feed and release documentation | An independent test Mac can install, verify, run, and upgrade the release while preserving data |
+| 0.8.2 · weeks 1–2 | Protect tasks, bookmarks and clipboard contents. Test collapse across input methods. Discard late Git and pull request results. | Truncated data survives an edit and relaunch. Failed OCR never changes the clipboard. No stuck panel, unintended dismissal or lost session draft in 100 interaction cycles. |
+| 0.8.3 · week 3 | Bound AI log caching per provider, track freshness independently and suspend hidden system probes. Move heavy file work off the UI thread. | Zero unchanged JSONL payload bytes on the warm 2,200-file fixture. New records appear within two normal local cycles. Compare three matched runs per scenario against 0.8.1. |
+| 0.9.0 beta · weeks 4–5 | Give the first home card one clear action. Refine glass contrast, keyboard access and directional transitions in both languages. | Verify three sizes, both reading directions and accessibility settings. Check the top anchor, frame timing and rapid reversals on available displays. |
+| 0.9.0 candidate · week 6 | Validate upgrades, external screens, sleep/wake and prolonged use. | No unresolved crashes or data loss. Record actual test coverage, repeat regressions, and verify both packages before publishing. |
 
-Repository foundation — license, history, CI, and issue conventions — is
-already in place as of 0.5.
+Each fix starts with a failing case. Record the expected result, candidate
+build and observed outcome in the [validation matrix](Docs/VALIDATION.md).
+Keep diagnostics local and free of private content. Split any delayed
+polish from fixes that protect user data.
+
+## Longer-term scope
+
+Validate permissions, offline behavior and actual accounts for the existing
+[integrations](Docs/INTEGRATIONS.md). Keep language changes consistent across
+errors and activity history. Agent hooks remain observers and leave approvals
+in the original tools. Additional providers and Intel hardware validation
+depend on access to appropriate accounts and devices.
+
+**Deferred by owner.** Developer ID signing, Apple notarization and unattended
+installation wait for Apple Developer membership. Before a distribution
+milestone, verify the signed update path, data retention and recovery on an
+independent Mac.
 
 ## Important dependencies
 

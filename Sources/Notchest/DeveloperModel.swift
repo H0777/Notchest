@@ -33,9 +33,18 @@ struct GitHubPull: Decodable, Identifiable {
     var id: Int { number }
 }
 
-struct PullResult {
-    var pulls: [GitHubPull] = []
-    var error: String?
+enum RepositoryResult {
+    case status(String)
+    case pulls([GitHubPull])
+    case failure(ServiceText)
+}
+
+struct LocalUsageStatus {
+    let attemptedAt: Date
+    let succeededAt: Date?
+    let failed: Bool
+    let partial: Bool
+    let showingPrevious: Bool
 }
 
 struct UsageRefreshSchedule {
@@ -72,7 +81,8 @@ final class DeveloperModel: ObservableObject {
     @Published var liveCodexLoading = false
     @Published private var liveError: ServiceText?
     var liveCodexError: String? { liveError?.resolved(arabicUI: arabicUI) }
-    @Published var localReadFailed = false
+    @Published private(set) var localStatus: [AIProvider: LocalUsageStatus] = [:]
+    var localReadFailed: Bool { localStatus[provider]?.failed == true }
     @Published var liveAutoRefreshEnabled: Bool {
         didSet {
             defaults.set(liveAutoRefreshEnabled, forKey: "aiLiveAutoRefresh")
@@ -83,7 +93,7 @@ final class DeveloperModel: ObservableObject {
         didSet {
             defaults.set(trackingEnabled, forKey: "aiTracking")
             if trackingEnabled { refreshUsage() }
-            else { cancelUsageRefresh(); usage = UsageSnapshot(); usageByProvider = [:]; localReadFailed = false }
+            else { cancelUsageRefresh(); usage = UsageSnapshot(); usageByProvider = [:]; localStatus = [:] }
         }
     }
     @Published var workbenchInput = ""
@@ -94,13 +104,28 @@ final class DeveloperModel: ObservableObject {
     @Published var commandRunning = false
     @Published var commandExit: Int32?
     @Published var workingDirectory = FileManager.default.homeDirectoryForCurrentUser {
-        didSet { defaults.set(workingDirectory.path, forKey: "workingDirectory") }
+        didSet {
+            guard workingDirectory != oldValue else { return }
+            defaults.set(workingDirectory.path, forKey: "workingDirectory")
+            cancelRepositoryRead()
+            gitOutput = ""
+            pulls = []
+            pullFailure = nil
+            gitFailure = nil
+        }
     }
     @Published var gitOutput = ""
     @Published var gitBusy = false
-    @Published var showingPulls = false
+    @Published var showingPulls = false {
+        didSet { if showingPulls != oldValue { cancelRepositoryRead() } }
+    }
     @Published var pulls: [GitHubPull] = []
-    @Published var pullError: String?
+    @Published private var pullFailure: ServiceText?
+    @Published private var gitFailure: ServiceText?
+    var pullError: String? { pullFailure?.resolved(arabicUI: arabicUI) }
+    var gitError: String? { gitFailure?.resolved(arabicUI: arabicUI) }
+    private var repositoryTask: Task<Void, Never>?
+    private var repositoryGeneration = UUID()
     @Published var regexPattern = ""
     @Published var snippets: [Snippet] = []
     /// Set from the app's language choice; developer-tool wording resolves through it.
@@ -147,7 +172,7 @@ final class DeveloperModel: ObservableObject {
             guard liveCodexError == nil, let liveCodex, date.timeIntervalSince(liveCodex.fetchedAt) <= 120 else { return nil }
             window = liveCodex.primary
         } else {
-            guard trackingEnabled, !localReadFailed, let observed = usage.observedAt, date.timeIntervalSince(observed) <= 120 else { return nil }
+            guard trackingEnabled, !localReadFailed, !usage.partial, let observed = usage.observedAt, date.timeIntervalSince(observed) <= 120 else { return nil }
             window = usage.primary
         }
         guard let window, (window.resetsAt ?? .distantFuture) > date else { return nil }
@@ -189,6 +214,7 @@ final class DeveloperModel: ObservableObject {
         cancelUsageRefresh()
         cancelLiveRefresh()
         cancelCommand()
+        cancelRepositoryRead()
     }
 
     func refreshAutomatically(at date: Date = Date()) {
@@ -245,14 +271,20 @@ final class DeveloperModel: ObservableObject {
             guard !Task.isCancelled, self.provider == provider, self.usageDirectory == directory, self.trackingEnabled else { return }
             for (item, snapshot) in snapshots {
                 let failed = snapshot.missingDirectory || snapshot.unreadableFiles > 0 || (snapshot.partial && snapshot.fileCount == 0)
-                if failed, snapshot.fileCount == 0, (self.usageByProvider[item]?.fileCount ?? 0) > 0 { continue }
+                let attempt = snapshot.scannedAt ?? Date()
+                let lastSuccess = self.localStatus[item]?.succeededAt
+                self.localStatus[item] = LocalUsageStatus(attemptedAt: attempt,
+                    succeededAt: failed || snapshot.partial ? lastSuccess : attempt,
+                    failed: failed, partial: snapshot.partial || snapshot.unreadableFiles > 0,
+                    showingPrevious: failed && snapshot.fileCount == 0 && (self.usageByProvider[item]?.fileCount ?? 0) > 0)
+                if self.localStatus[item]?.showingPrevious == true { continue }
                 self.usageByProvider[item] = snapshot
             }
-            guard let snapshot = snapshots[provider] else { return }
-            self.localReadFailed = snapshot.missingDirectory || snapshot.unreadableFiles > 0 || (snapshot.partial && snapshot.fileCount == 0)
-            if self.localReadFailed, snapshot.fileCount == 0, self.usage.fileCount > 0 { return }
+            guard let snapshot = self.usageByProvider[provider] else { return }
             self.usage = snapshot
-            if self.usageAlertsEnabled, !self.liveAutoRefreshEnabled, provider == .codex {
+            if self.usageAlertsEnabled, !self.liveAutoRefreshEnabled, provider == .codex,
+               !self.localReadFailed, !snapshot.partial, let observed = snapshot.observedAt,
+               Date().timeIntervalSince(observed) <= 120 {
                 self.alertPolicy.evaluate([snapshot.primary, snapshot.secondary].compactMap { $0 }).forEach { self.onUsageAlert?($0) }
             }
         }
@@ -263,7 +295,6 @@ final class DeveloperModel: ObservableObject {
         cancelUsageRefresh()
         self.provider = provider
         usage = usageByProvider[provider] ?? UsageSnapshot()
-        localReadFailed = false
         refreshAutomatically()
     }
 
@@ -305,7 +336,7 @@ final class DeveloperModel: ObservableObject {
         cancelUsageRefresh()
         defaults.set(url.path, forKey: "usageDirectory.\(provider.rawValue)")
         usageByProvider[provider] = nil
-        usage = UsageSnapshot(); localReadFailed = false
+        usage = UsageSnapshot(); localStatus[provider] = nil
         refreshUsage()
     }
 
@@ -360,7 +391,7 @@ final class DeveloperModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.directoryURL = workingDirectory
-        if panel.runModal() == .OK, let url = panel.url { workingDirectory = url; gitOutput = ""; pulls = []; pullError = nil }
+        if panel.runModal() == .OK, let url = panel.url { workingDirectory = url }
     }
 
     func runCommand() {
@@ -429,32 +460,65 @@ final class DeveloperModel: ObservableObject {
         }
     }
 
-    func refreshGit() {
-        guard !gitBusy else { return }
-        gitBusy = true
-        let directory = workingDirectory
-        Task { [weak self] in
-            let output = await Task.detached(priority: .utility) {
-                [(["status", "--short", "--branch"], "STATUS"), (["diff", "--stat"], "DIFF"), (["log", "-5", "--oneline"], "RECENT COMMITS")].map { args, title in
-                    "\(title)\n" + Self.capture(executable: "/usr/bin/git", arguments: ["-C", directory.path] + args)
-                }.joined(separator: "\n\n")
-            }.value
-            self?.gitOutput = output
-            self?.gitBusy = false
-        }
+    private func cancelRepositoryRead() {
+        repositoryGeneration = UUID()
+        repositoryTask?.cancel()
+        repositoryTask = nil
+        gitBusy = false
     }
 
-    func refreshPulls() {
-        guard !gitBusy else { return }
+    func refreshGit() { readRepository { Self.fetchGit(directory: $0) } }
+    func refreshPulls() { readRepository { Self.fetchPulls(directory: $0) } }
+
+    @discardableResult
+    func readRepository(_ read: @escaping @Sendable (URL) -> RepositoryResult) -> Task<Void, Never>? {
+        guard !gitBusy else { return nil }
         gitBusy = true
-        pullError = nil
         let directory = workingDirectory
-        let arabicUI = self.arabicUI
-        Task { [weak self] in
-            let result = await Task.detached(priority: .utility) { Self.fetchPulls(directory: directory, arabicUI: arabicUI) }.value
-            self?.pulls = result.pulls
-            self?.pullError = result.error
-            self?.gitBusy = false
+        let generation = UUID()
+        repositoryGeneration = generation
+        let forPulls = showingPulls
+        let task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let worker = Task.detached(priority: .utility) { read(directory) }
+            let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            guard let self, !Task.isCancelled, self.repositoryGeneration == generation,
+                  self.workingDirectory == directory else { return }
+            self.gitBusy = false
+            self.repositoryTask = nil
+            switch result {
+            case .status(let text): self.gitOutput = text; self.gitFailure = nil
+            case .pulls(let items): self.pulls = items; self.pullFailure = nil
+            case .failure(let message):
+                if forPulls { self.pulls = []; self.pullFailure = message }
+                else { self.gitOutput = ""; self.gitFailure = message }
+            }
+        }
+        repositoryTask = task
+        return task
+    }
+
+    nonisolated static func fetchGit(directory: URL) -> RepositoryResult {
+        let commands = [(["status", "--short", "--branch"], "STATUS"), (["diff", "--stat"], "DIFF"),
+                        (["log", "-5", "--oneline"], "RECENT COMMITS")]
+        do {
+            var sections = [String]()
+            for (args, title) in commands {
+                try Task.checkCancellation()
+                let reply = try ToolProcess.read(URL(fileURLWithPath: "/usr/bin/git"), args, directory: directory)
+                // An unborn branch has no history yet.
+                if reply.status != 0 && args.first == "log" {
+                    let head = try ToolProcess.read(URL(fileURLWithPath: "/usr/bin/git"),
+                                                    ["rev-parse", "--verify", "--quiet", "HEAD"], directory: directory)
+                    if head.status == 1 { continue }
+                }
+                guard reply.status == 0 else { throw CocoaError(.fileReadUnknown) }
+                sections.append("\(title)\n" + String(decoding: reply.data.prefix(100_000), as: UTF8.self))
+            }
+            return .status(sections.joined(separator: "\n\n"))
+        } catch {
+            return .failure(ServiceText("تعذّرت قراءة Git. تحقّق من مجلّد المستودع ثم أعد المحاولة.",
+                                        "Could not read Git. Check the repository folder and retry."))
         }
     }
 
@@ -469,30 +533,19 @@ final class DeveloperModel: ObservableObject {
             .map { URL(fileURLWithPath: $0) }
     }
 
-    nonisolated static func fetchPulls(directory: URL, arabicUI: Bool) -> PullResult {
+    nonisolated static func fetchPulls(directory: URL) -> RepositoryResult {
         guard let executable = githubExecutable() else {
-            return PullResult(error: ServiceText("ثبّت GitHub CLI وسجّل الدخول إليه", "Install GitHub CLI (gh) and sign in").resolved(arabicUI: arabicUI))
+            return .failure(ServiceText("ثبّت GitHub CLI وسجّل الدخول إليه", "Install GitHub CLI (gh) and sign in"))
         }
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = executable
-        process.currentDirectoryURL = directory
-        process.arguments = ["pr", "list", "--limit", "30", "--json", "number,title,url,isDraft,headRefName"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["GH_PROMPT_DISABLED"] = "1"
-        environment["GIT_TERMINAL_PROMPT"] = "0"
-        process.environment = environment
-        process.standardOutput = pipe
-        process.standardError = pipe
-        let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
         do {
-            try process.run()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: timeout)
-            let output = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit(); timeout.cancel()
-            guard process.terminationStatus == 0 else { return PullResult(error: String(decoding: output.prefix(3000), as: UTF8.self)) }
-            return PullResult(pulls: try parsePulls(output))
-        } catch { timeout.cancel(); return PullResult(error: error.localizedDescription) }
+            let args = ["pr", "list", "--limit", "30", "--json", "number,title,url,isDraft,headRefName"]
+            let reply = try ToolProcess.read(executable, args, timeout: 20, directory: directory)
+            guard reply.status == 0 else { throw CocoaError(.fileReadUnknown) }
+            return .pulls(try parsePulls(reply.data))
+        } catch {
+            return .failure(ServiceText("تعذّرت قراءة طلبات السحب. تحقّق من المستودع والاتصال وتسجيل الدخول في gh.",
+                                        "Could not read pull requests. Check the repository, connection and gh sign-in."))
+        }
     }
 
     nonisolated static func parsePulls(_ data: Data) throws -> [GitHubPull] {

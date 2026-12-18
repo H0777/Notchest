@@ -197,6 +197,33 @@ final class AppModel: ObservableObject {
         notifications.arabicUI = arabic
     }
 
+    // Construct on demand from an allowlist. Never include logs, paths, device
+    // identifiers, clipboard contents, or developer tool output.
+    func diagnosticSummary(reduceMotion: Bool) -> String {
+        let version = updates.currentVersion
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let motion = !islandPreferences.motionEnabled || reduceMotion ? "off" : islandPreferences.motion.rawValue
+        func state<T>(_ list: LocalCollection<T>) -> String {
+            switch list.issue {
+            case .changed: return "reload"
+            case .unreadable: return "unreadable"
+            case .saveFailed: return "save-failed"
+            case nil: return "ok"
+            }
+        }
+        let summary = AIProvider.allCases.map { provider -> String in
+            guard let status = developer.localStatus[provider] else { return "\(provider.rawValue) —" }
+            let result = status.showingPrevious ? "stale" : status.partial ? "partial" : status.failed ? "failed" : "ok"
+            return "\(provider.rawValue) \(result)"
+        }.joined(separator: " · ")
+        return """
+        Notchest \(version) · macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · \(arabic ? "ar" : "en")
+        Motion \(motion) · Hover \(hoverEnabled) · Pin \(pinned) · Displays \(availableDisplays.count)
+        Tasks \(state(planner.storage)) · Bookmarks \(state(projectBookmarks.storage))
+        Local usage · \(summary)
+        """
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled { try SMAppService.mainApp.register() }
@@ -340,9 +367,9 @@ final class AppModel: ObservableObject {
     func copy(_ clip: Clip) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(clip.text, forType: .string)
+        let copied = pb.setString(clip.text, forType: .string)
         pasteboardChange = pb.changeCount
-        showToast(text("تم النسخ", "Copied to clipboard"))
+        showToast(copied ? text("تم النسخ", "Copied to clipboard") : text("تعذّر النسخ. حاول مجددًا.", "Copy failed. Try again."))
     }
 
     func chooseFiles() {

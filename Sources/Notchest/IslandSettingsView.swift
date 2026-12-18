@@ -2,6 +2,7 @@ import SwiftUI
 
 struct IslandSettingsView: View {
     @ObservedObject var model: AppModel
+    @State private var report: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var compactSize: CGSize { model.display.size(preferences: model.islandPreferences, expanded: false) }
@@ -115,6 +116,27 @@ struct IslandSettingsView: View {
                     ))
                     settingRow(icon: "power", title: model.text("التشغيل عند تسجيل الدخول", "Launch at login"), detail: model.text("قد يطلب macOS الموافقة في إعدادات النظام", "macOS may ask for approval in System Settings"), value: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    Button(model.text("معاينة تقرير التشخيص", "Preview diagnostics")) {
+                        report = model.diagnosticSummary(reduceMotion: reduceMotion)
+                    }
+                    if let report {
+                        Text(report).font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled).environment(\.layoutDirection, .leftToRight)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button(model.text("نسخ التقرير", "Copy report")) {
+                                model.copy(Clip(text: report, source: "Notchest"))
+                            }
+                            Button(model.text("إخفاء", "Hide")) { self.report = nil }
+                        }
+                    }
+                    Text(model.text("التقرير محلي. يمكنك مراجعته ونسخه بنفسك، ولا يُرسل تلقائيًا.",
+                                    "Review and copy the report locally. Nothing is sent automatically."))
+                        .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
+                }
+                .controlSize(.small)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).notchestPanel(cornerRadius: 12)
                 Text(model.text("تُحفظ الإعدادات على هذا الماك.", "Preferences are saved on this Mac."))
                     .font(.system(size: 9)).foregroundStyle(.white.opacity(0.55)).padding(.bottom, 3)
             }

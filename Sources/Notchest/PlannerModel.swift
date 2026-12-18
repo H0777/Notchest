@@ -22,24 +22,23 @@ struct PlannerDraft {
 
 @MainActor
 final class PlannerModel: ObservableObject {
-    @Published private(set) var tasks: [PlannerTask]
-
-    private static let key = "plannerTasks.v1"
-    private let defaults: UserDefaults
+    @Published private(set) var storage: LocalCollection<PlannerTask>
+    var tasks: [PlannerTask] { storage.items }
+    static let titleLimit = 300
 
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        tasks = defaults.data(forKey: Self.key)
-            .flatMap { try? JSONDecoder().decode([PlannerTask].self, from: $0) } ?? []
+        storage = LocalCollection(defaults: defaults, key: "plannerTasks.v1",
+                                  fields: ["id", "title", "dueDate", "completedAt"])
     }
+
+    func reload() { storage.reload() }
+    func recover(usingBackup: Bool) { storage.recover(usingBackup: usingBackup) }
 
     @discardableResult
     func add(title: String, dueDate: Date? = nil) -> PlannerTask? {
         guard let title = Self.cleanedTitle(title) else { return nil }
         let task = PlannerTask(id: UUID(), title: title, dueDate: dueDate, completedAt: nil)
-        tasks.insert(task, at: 0)
-        save()
-        return task
+        return storage.commit([task] + tasks) ? task : nil
     }
 
     @discardableResult
@@ -48,22 +47,24 @@ final class PlannerModel: ObservableObject {
         var task = tasks[index]
         task.title = title
         task.dueDate = dueDate
-        tasks[index] = task
-        save()
-        return true
+        var next = tasks
+        next[index] = task
+        return storage.commit(next)
     }
 
     func setCompleted(_ complete: Bool, id: PlannerTask.ID, at now: Date = Date()) {
         guard let index = tasks.firstIndex(where: { $0.id == id }),
               (tasks[index].completedAt != nil) != complete else { return }
-        tasks[index].completedAt = complete ? now : nil
-        save()
+        var next = tasks
+        next[index].completedAt = complete ? now : nil
+        storage.commit(next)
     }
 
     func remove(id: PlannerTask.ID) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks.remove(at: index)
-        save()
+        var next = tasks
+        next.remove(at: index)
+        storage.commit(next)
     }
 
     func visibleTasks(in scope: PlannerScope, at now: Date, calendar: Calendar = .current) -> [PlannerTask] {
@@ -96,11 +97,6 @@ final class PlannerModel: ObservableObject {
 
     private static func cleanedTitle(_ title: String) -> String? {
         let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? nil : String(cleaned.prefix(300))
-    }
-
-    private func save() {
-        guard let data = try? JSONEncoder().encode(tasks) else { return }
-        defaults.set(data, forKey: Self.key)
+        return cleaned.isEmpty || cleaned.count > titleLimit ? nil : cleaned
     }
 }

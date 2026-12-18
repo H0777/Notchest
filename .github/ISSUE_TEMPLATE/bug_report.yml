@@ -1,5 +1,5 @@
 name: Bug report
-about: Report something broken in Notchest
+description: Report something broken in Notchest
 labels: ['bug']
 body:
   - type: markdown
@@ -47,9 +47,24 @@ body:
     id: notchest-version
     attributes:
       label: Notchest version
-      placeholder: '0.5'
+      placeholder: '0.8.2'
     validations:
       required: true
+  - type: input
+    id: interaction
+    attributes:
+      label: Opening method, motion and pin settings
+      placeholder: Hover, Balanced, unpinned
+  - type: input
+    id: frequency
+    attributes:
+      label: How often did this happen?
+      placeholder: 3 out of 10 attempts
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional diagnostics
+      description: Use Settings → Preview diagnostics. Review the text before sharing.
   - type: textarea
     id: notes
     attributes:

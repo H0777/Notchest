@@ -28,6 +28,14 @@ Notchest opens a small island at the top of your display. Start a focus session,
 open a terminal, catch a thought, or check your tools — then collapse it and
 carry on. Aurora colors and native system materials keep it at home on your Mac.
 
+## What's new in 0.8.2
+
+Notchest pauses saving if it cannot read your tasks or bookmarks and offers recovery. Image recognition keeps newer clipboard contents intact. The notch rechecks the pointer after keyboard navigation, unpinning or dictation.
+
+AI usage flags partial or previous readings, and Git ignores late results after you switch folders. You can preview a local diagnostics report in Settings before sharing it.
+
+[Release notes and downloads for 0.8.2](https://github.com/H0777/Notchest/releases/tag/v0.8.2) · [Test results](Docs/VALIDATION.md)
+
 ## What's new in 0.8.1
 
 The notch folds when the pointer leaves even if an idle text field still has
