@@ -28,6 +28,18 @@ Notchest opens a small island at the top of your display. Start a focus session,
 open a terminal, catch a thought, or check your tools — then collapse it and
 carry on. Aurora colors and native system materials keep it at home on your Mac.
 
+## What's new in 0.9.0
+
+Move a card to the top in **Settings → Your overview**. Choose AI usage to check the latest successful reading and its source, or Tasks to start focus on the next open item. A paused countdown stays intact. The screenshots use sample data.
+
+![Overview showing the source, remaining Codex limit and last successful reading](site/assets/screenshots/overview.jpg)
+
+![Next task with a Start focus action](site/assets/screenshots/tasks-home.jpg)
+
+Adjacent tabs move in reading order. Longer jumps fade. On the weekly usage chart, focus a day and use the arrow keys to explore the week.
+
+This release includes [0.8.3 performance improvements](Releases/0.8.3.md). See [0.9.0 notes](Releases/0.9.0.md) and [local test coverage](Docs/VALIDATION.md). [Download Notchest 0.9.0](https://github.com/H0777/Notchest/releases/tag/v0.9.0)
+
 ## What's new in 0.8.2
 
 Notchest pauses saving if it cannot read your tasks or bookmarks and offers recovery. Image recognition keeps newer clipboard contents intact. The notch rechecks the pointer after keyboard navigation, unpinning or dictation.
@@ -46,8 +58,6 @@ panel to continue a task or bookmark draft during the same app session.
 ## What's new in 0.8.0
 
 ### Redesigned glass overview
-
-![Notchest 0.8.0 overview with the date, time, and four glass cards](site/assets/screenshots/overview.jpg)
 
 The date and time sit above cards for AI usage, project activity, developer tools,
 and focus. The selected tab follows the interface direction in English and

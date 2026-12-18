@@ -10,12 +10,6 @@ import ApplicationServices
 
 struct AudioOutput: Identifiable { let id: AudioDeviceID; let name: String }
 
-struct SavedCapture: Identifiable {
-    let url: URL
-    let createdAt: Date?
-    var id: URL { url }
-}
-
 struct CalendarItem: Identifiable {
     let id = UUID()
     let title: String
@@ -58,7 +52,10 @@ struct CalendarItem: Identifiable {
 
 @MainActor
 final class NativeTools: ObservableObject {
-    @Published var section = "system"
+    private(set) var previousSection = "system"
+    @Published var section = "system" {
+        didSet { if oldValue != section { previousSection = oldValue } }
+    }
     @Published var volume: Double?
     @Published var micMuted: Bool?
     @Published var outputs: [AudioOutput] = []
@@ -73,6 +70,10 @@ final class NativeTools: ObservableObject {
     @Published var calculatorResult = ""
     @Published var calendarItems: [CalendarItem] = []
     @Published private(set) var savedCaptures: [SavedCapture] = []
+    @Published private(set) var loadingCaptures = false
+    private var captureTask: Task<Void, Never>?
+    private var imageTask: Task<Void, Never>?
+    private var mediaVisible = false
     @Published var musicTitle = ""
     @Published var musicArtist = ""
     @Published var musicAlbum = ""
@@ -130,7 +131,14 @@ final class NativeTools: ObservableObject {
     }
 
     func stop() {
+        cancelCaptureIndex()
+        if let imageTask {
+            imageTask.cancel()
+            self.imageTask = nil
+            busy = false
+        }
         setSystemMonitoring(false)
+        setMediaVisible(false)
         stopMusic()
         if let workspaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver) }
         workspaceObserver = nil
@@ -320,43 +328,44 @@ final class NativeTools: ObservableObject {
                 catch { return false }
             }.value
             if success {
-                loadCaptures()
                 addToShelf(url)
+                if section == "captures" { loadCaptures() }
             }
         }
     }
 
-    private var captureFolder: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Notchest/Captures", isDirectory: true)
+    var captureFolder = URL.applicationSupportDirectory.appendingPathComponent("Notchest/Captures", isDirectory: true)
+
+    func loadCaptures() { indexCaptures(in: captureFolder) }
+
+    func cancelCaptureIndex() {
+        captureTask?.cancel()
+        captureTask = nil
+        if loadingCaptures { loadingCaptures = false }
     }
 
-    func loadCaptures() {
-        let keys: Set<URLResourceKey> = [.creationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
-        do {
-            let files = try FileManager.default.contentsOfDirectory(
-                at: captureFolder,
-                includingPropertiesForKeys: Array(keys),
-                options: [.skipsHiddenFiles]
-            )
-            savedCaptures = files.compactMap { url -> SavedCapture? in
-                guard url.lastPathComponent.hasPrefix("Capture-"), url.pathExtension == "png",
-                      let values = try? url.resourceValues(forKeys: keys),
-                      values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
-                return SavedCapture(url: url, createdAt: values.creationDate)
-            }.sorted {
-                let leftDate = $0.createdAt ?? .distantPast
-                let rightDate = $1.createdAt ?? .distantPast
-                return leftDate == rightDate ? $0.url.lastPathComponent < $1.url.lastPathComponent : leftDate > rightDate
+    @discardableResult
+    func indexCaptures(in folder: URL) -> Task<Void, Never> {
+        captureTask?.cancel()
+        loadingCaptures = true
+        let task = Task { [weak self] in
+            do {
+                let files = try await CaptureIndex.scan(folder)
+                guard let self, !Task.isCancelled else { return }
+                if self.savedCaptures != files { self.savedCaptures = files }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.notify?(ServiceText("تعذّرت قراءة اللقطات. أعد المحاولة.", "Could not read captures. Try again.").resolved(arabicUI: self.arabicUI))
             }
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            savedCaptures = []
-        } catch {
-            savedCaptures = []
-            notify?(ServiceText("تعذّرت قراءة لقطات Notchest.", "Could not read Notchest captures.").resolved(arabicUI: arabicUI))
+            self?.captureTask = nil
+            self?.loadingCaptures = false
         }
+        captureTask = task
+        return task
     }
 
     func convertImage(to type: UTType, addToShelf: @escaping (URL) -> Void) {
+        guard !busy else { return }
         NSApp.activate(ignoringOtherApps: true)
         let open = NSOpenPanel()
         open.allowedContentTypes = [.image]
@@ -365,11 +374,31 @@ final class NativeTools: ObservableObject {
         save.allowedContentTypes = [type]
         save.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + "." + (type.preferredFilenameExtension ?? "png")
         guard save.runModal() == .OK, let destinationURL = save.url else { return }
-        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              let destination = CGImageDestinationCreateWithURL(destinationURL as CFURL, type.identifier as CFString, 1, nil) else { notify?(ServiceText("الصورة غير مدعومة", "Unsupported image").resolved(arabicUI: arabicUI)); return }
-        CGImageDestinationAddImage(destination, image, nil)
-        if CGImageDestinationFinalize(destination) { addToShelf(destinationURL); notify?(ServiceText("تم تحويل الصورة", "Image converted").resolved(arabicUI: arabicUI)) }
-        else { notify?(ServiceText("تعذّر التحويل", "Conversion failed").resolved(arabicUI: arabicUI)) }
+        convertImage(source: sourceURL, destination: destinationURL, type: type, addToShelf: addToShelf)
+    }
+
+    @discardableResult
+    func convertImage(source: URL, destination: URL, type: UTType, addToShelf: @escaping (URL) -> Void) -> Task<Void, Never>? {
+        guard !busy else { return nil }
+        busy = true
+        let task = Task { [weak self] in
+            let message: ServiceText
+            do {
+                try await ImageConversion.write(source: source, destination: destination, type: type)
+                guard !Task.isCancelled else { return }
+                addToShelf(destination)
+                message = ServiceText("تم تحويل الصورة", "Image converted")
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = ServiceText("تعذّر التحويل. تحقّق من الصورة ومكان الحفظ.", "Conversion failed. Check the image and destination.")
+            }
+            guard let self else { return }
+            self.imageTask = nil
+            self.busy = false
+            self.notify?(message.resolved(arabicUI: self.arabicUI))
+        }
+        imageTask = task
+        return task
     }
 
     func archive(unzip: Bool, addToShelf: @escaping (URL) -> Void) {
@@ -502,10 +531,21 @@ final class NativeTools: ObservableObject {
         } else { eventStore.requestAccess(to: reminders ? .reminder : .event, completion: callback) }
     }
 
+    func setMediaVisible(_ visible: Bool) {
+        guard visible != mediaVisible else { return }
+        mediaVisible = visible
+        if visible {
+            if musicConnected { pollMusic(manual: false) }
+        } else {
+            musicTimer?.invalidate()
+            musicTimer = nil
+        }
+    }
+
     func refreshMusic() { pollMusic(manual: true) }
 
     private func pollMusic(manual: Bool) {
-        guard !musicReading else { return }
+        guard !musicReading, manual || mediaVisible else { return }
         musicReading = true
         let player = musicApp
         musicTask = Task { [weak self] in
@@ -527,7 +567,7 @@ final class NativeTools: ObservableObject {
                 self.musicArtwork = nil; self.lyrics = []; self.plainLyrics = ""; self.showLyrics = false
                 self.loadArtwork(player: player, expectedTitle: metadata.title, expectedArtist: metadata.artist)
             }
-            if self.musicTimer == nil {
+            if self.mediaVisible, self.musicTimer == nil {
                 self.musicTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in Task { @MainActor in self?.pollMusic(manual: false) } }
             }
         }
@@ -592,6 +632,7 @@ final class NativeTools: ObservableObject {
     }
 
     func loadShortcuts() {
+        guard !busy else { return }
         busy = true
         Task { [weak self] in
             let output = await Task.detached { DeveloperModel.capture(executable: "/usr/bin/shortcuts", arguments: ["list"]) }.value
@@ -602,7 +643,7 @@ final class NativeTools: ObservableObject {
     }
 
     func runShortcut() {
-        guard !selectedShortcut.isEmpty else { return }
+        guard !busy, !selectedShortcut.isEmpty else { return }
         busy = true
         let name = selectedShortcut
         Task { [weak self] in

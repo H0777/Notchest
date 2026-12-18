@@ -1,5 +1,61 @@
 # Notchest validation matrix
 
+## 0.9.0 · build 15
+
+Apple M4, macOS 27.3, arm64. Local validation. The public download buttons lead to the latest published release. Physical sleep/wake, full-screen Spaces, external display reconnect, a 120 Hz panel and spoken VoiceOver output still require manual verification.
+
+| Scenario | Observed |
+| --- | --- |
+| Builds and tests | Debug build passed. The default debug suite passed 42 tests and skipped two optional probes. Release passed all 44 with both probes enabled, including 100 simulated panel cycles. 61 project checks passed. |
+| Extended session | A dedicated release test process completed 485 cycles in 7,200 seconds. A simulated pointer opened and left the panel, navigation alternated languages, and a synthetic provider resumed scanning every tenth cycle. All collapses returned to the original frame. Task and draft assertions passed. Peak process RSS reached 102 MiB by cycle 12 and remained at that sampled high-water mark through cycle 480. |
+| Upgrade and rollback | The tagged 0.8.1 models saved a dated Arabic task, an HTTPS bookmark, ordered cards, tint, language and custom dimensions to an isolated backup. The new model added items and reopened them. Restoring the backup reproduced the original preference domain. The tagged readers verified the restored data in a separate process. |
+| Visual review | 44 SwiftUI captures across English and Arabic, including 660×440, 758×544 and 1200×900 pt, long mixed-direction names, light/dark/busy simulated backgrounds and both transparency endpoints. Adjusted the compact grid to two columns. Long titles use two lines with a full tooltip. Narrow windows scroll vertically. |
+| Accessibility | Rendered eight additional previews with normal, increased contrast, reduced transparency and reduced motion environments applied independently. Checked date/value labels and arrow direction in code. The test window exposed native switches but no SwiftUI nodes to the automated accessibility probe. Verify focus order and speech with VoiceOver on an interactive Mac. |
+| Motion | 32 measured resizes per build, one initial open/close pair excluded. At 60 Hz the p95 time to the first resize was 65.2 ms on 0.8.3 and 58.9 ms on the final candidate. The p95 gap was 19.4 and 18.2 ms, respectively. Gaps over 25 ms were 13/636 and 5/527. Maximum top-center displacement stayed at one physical pixel. Simulated 60 and 120 Hz geometry for all motion presets. |
+| Latency | Early release probes hit 166 and 103 ms on the first large JSON open. After staggering editor creation and reducing the editable page size to 4 KiB, separate runs peaked at 76 and 62 ms. Repeat opens reached 51 and 55 ms. Opening while indexing 1,000 captures reached 82 and 35 ms. The 100 ms assertion stayed enabled. |
+| Documentation | Site checks passed for four pages and 41 bilingual cards. Refreshed 12 screenshots. Ran the Actions summary shell step locally with seven linked screenshots. No remote workflow was triggered. |
+| Packaging | Verified the arm64 ad-hoc signature, DMG layout and Applications link. Extracted the ZIP, compared the executable and first-open guide, and verified both SHA-256 digests. |
+
+The two-hour session used the candidate before the last code-editor adjustment, which changes a view outside the four tested pages. It exercised Home, AI usage, Tasks and Settings with isolated data. The final build repeated the short panel probe and the full test suite. The session exercised the usage resume handler without putting the Mac to sleep.
+
+Resize notifications measure window updates on a nearly transparent, noninteractive AppKit panel. They do not measure GPU presentation, perceived fluidity or mouse-to-display latency. Two intermediate runs measured 60.0 and 67.8 ms to first resize at p95. Their long gaps were 2/523 and 1/527. The hardware-dependent timings vary with machine load.
+
+### Reproduce locally
+
+```sh
+./Scripts/check-upgrade.sh
+NOTCHEST_TIMING_CYCLES=16 NOTCHEST_SOAK_SECONDS=7 NOTCHEST_CHECK_LATENCY=1 swift test -c release
+NOTCHEST_SOAK_SECONDS=7200 swift test -c release --filter PanelSoakTests
+Scripts/gallery/capture.sh
+```
+
+The upgrade probe requires the local v0.8.1 tag. The gallery uses synthetic fixtures and an isolated build. Pass `--update` to replace the twelve published images after review.
+
+## 0.8.3 candidate · build 14
+
+Local Apple M4, macOS 27.3, arm64. Run
+`NOTCHEST_CHECK_LATENCY=1 swift test -c release` on an interactive Mac
+to enforce the 100 ms main-actor gap target. CI checks functional results
+without imposing hardware-dependent timing thresholds.
+
+| Scenario | Observed |
+| --- | --- |
+| Tests and checks | 38 release tests passed, including 100 simulated panel cycles, plus 61 project checks. Website validation and the isolated gallery build passed. |
+| Idle work | Pointer recovery ran 25 times during a simulated quiet interval without publishing view changes. Starting focus or the stopwatch restored the one-second cadence. Disabling tracking and live limits removed the usage timer. See [five-minute samples](../PERFORMANCE.md). |
+| Tracking | An appended synthetic Claude record appeared on the first automatic refresh. The test completed in 5.07 s and counted only the appended bytes. Warm scans, same-size rewrites, day rollover, replacement, deletion, new files, chunk boundaries and partial records also passed. |
+| Captures | Indexed 1,000 generated PNGs in the gallery while opening a noninteractive AppKit panel. The longest main-actor sample gap was 31 ms. Checked cancellation, missing folders, symbolic links, thumbnail reuse and output dimensions. |
+| Conversion | A bad source left the previous destination intact. A successful JPEG conversion added one shelf entry, preserved the source and left no staging files. HEIC availability depends on hardware. |
+| Code tools | Opened the code panel while formatting a JSON array larger than 5 MiB. The largest sample gaps were 58 ms on first open and 55 ms on repeat. Verified cancellation, stale edit rejection and Unicode page boundaries. |
+| Packages | Checked the local ad-hoc signature, archive contents, executable identity, mounted installer layout, Applications link and both SHA-256 hashes. |
+
+The [panel probe](../Tests/NotchestTests/PerformanceTests.swift) requests a
+main-actor continuation every 5 ms during each opening. This measures
+scheduling gaps, including UI work. Formatting duration and display frame
+timing require separate measurements. The previous release-mode pass recorded 32, 76 and
+51 ms respectively. The initial development build before paged editing
+showed a 726 ms gap. Actual foreground typing, personal logs, external
+screens and long-running sessions still need field testing.
+
 ## 0.8.2 candidate · build 13
 
 Apple M4, macOS 27.3, arm64. The release artifacts were built locally.

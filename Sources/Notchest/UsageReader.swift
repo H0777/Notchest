@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 enum AIProvider: String, CaseIterable, Identifiable {
     case codex = "Codex", claude = "Claude Code"
@@ -64,6 +65,7 @@ enum UsageReader {
         var modified: Date
         var size: Int
         var identity: String
+        var changed = timespec()
         var weekStart: Date
         var offset: UInt64 = 0
         var previous = TokenTally()
@@ -79,8 +81,36 @@ enum UsageReader {
     // Each provider owns one working set. Only a completed, current scan may
     // replace it. Files outside the most recent 1,500 fall out naturally.
     private static let fileLimit = 1_500
-    private static var cache: [AIProvider: [String: ParsedFile]] = [:]
+    private struct FileState: Equatable {
+        let url: URL
+        let modified: Date
+        let size: Int
+        let identity: String
+        let changed: timespec
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.url == rhs.url && lhs.modified == rhs.modified && lhs.size == rhs.size &&
+                lhs.identity == rhs.identity && lhs.changed.tv_sec == rhs.changed.tv_sec &&
+                lhs.changed.tv_nsec == rhs.changed.tv_nsec
+        }
+    }
+
+    private struct WorkingSet {
+        let files: [FileState]
+        let weekStart: Date
+        let zone: TimeZone
+        let parsed: [String: ParsedFile]
+        let snapshot: UsageSnapshot
+    }
+    private static var cache: [AIProvider: WorkingSet] = [:]
     private static var generations: [AIProvider: UUID] = [:]
+
+    static func clearCache() {
+        cacheLock.withLock {
+            generations.removeAll()
+            cache.removeAll()
+        }
+    }
 
     static func scan(provider: AIProvider, directory: URL, now: Date = Date()) -> UsageSnapshot {
         var snapshot = UsageSnapshot()
@@ -88,45 +118,66 @@ enum UsageReader {
         let generation = UUID()
         let previous = cacheLock.withLock {
             generations[provider] = generation
-            return cache[provider] ?? [:]
+            return cache[provider]
         }
         var next: [String: ParsedFile] = [:]
         let fm = FileManager.default
         guard fm.fileExists(atPath: directory.path) else { snapshot.missingDirectory = true; return snapshot }
         var enumerationErrors = 0
-        guard let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles], errorHandler: { _, _ in enumerationErrors += 1; return true }) else {
+        guard let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: [], options: [.skipsHiddenFiles], errorHandler: { _, _ in enumerationErrors += 1; return true }) else {
             snapshot.unreadableFiles = 1
             return snapshot
         }
-        var files: [(URL, Date, Int)] = []
+        var files: [FileState] = []
         for case let url as URL in enumerator {
             if Task.isCancelled { return snapshot }
             guard url.pathExtension == "jsonl" else { continue }
-            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]), values.isRegularFile == true else { snapshot.unreadableFiles += 1; continue }
-            files.append((url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0))
+            // One metadata read supplies identity, dates, size and file type.
+            // Never open a symlink or a pipe as a transcript.
+            var info = stat()
+            guard url.withUnsafeFileSystemRepresentation({ path in
+                path.map { lstat($0, &info) } ?? -1
+            }) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else {
+                snapshot.unreadableFiles += 1
+                continue
+            }
+            let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
+            files.append(FileState(url: url, modified: modified, size: Int(info.st_size),
+                                   identity: "\(info.st_dev):\(info.st_ino)", changed: info.st_ctimespec))
         }
         snapshot.unreadableFiles += enumerationErrors
-        files.sort { $0.1 == $1.1 ? $0.0.path < $1.0.path : $0.1 > $1.1 }
+        files.sort { $0.modified == $1.modified ? $0.url.path < $1.url.path : $0.modified > $1.modified }
         if files.count > fileLimit { snapshot.partial = true }
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: day)!
+        let selected = Array(files.prefix(fileLimit))
+        if let previous, previous.weekStart == weekStart, previous.zone == calendar.timeZone,
+           previous.snapshot.unreadableFiles == 0, !previous.snapshot.partial,
+           snapshot.unreadableFiles == 0, !snapshot.partial,
+           let last = previous.snapshot.scannedAt, now >= last, previous.files == selected {
+            var warm = previous.snapshot
+            warm.scannedAt = now
+            warm.bytesRead = 0
+            return warm
+        }
         var entries: [String: Entry] = [:]
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let fallbackFormatter = ISO8601DateFormatter()
 
-        for (file, modified, size) in files.prefix(fileLimit) {
+        for state in selected {
+            let (file, modified, size, identity) = (state.url, state.modified, state.size, state.identity)
             if Task.isCancelled { return snapshot }
             // Old unmodified transcripts cannot contribute to this seven-day view.
             if modified < weekStart { continue }
             guard size < 1024 * 1024 * 1024 else { snapshot.partial = true; continue }
-            let attributes = try? fm.attributesOfItem(atPath: file.path)
-            let identity = "\(attributes?[.systemNumber] ?? 0):\(attributes?[.systemFileNumber] ?? 0)"
             let key = file.path
-            let cached = previous[key]
-            let parsed: ParsedFile
-            if let cached, cached.identity == identity, cached.modified == modified, cached.size == size, cached.weekStart == weekStart {
+            let cached = previous?.parsed[key]
+            var parsed: ParsedFile
+            if let cached, cached.identity == identity, cached.modified == modified, cached.size == size,
+               cached.changed.tv_sec == state.changed.tv_sec, cached.changed.tv_nsec == state.changed.tv_nsec,
+               cached.weekStart == weekStart {
                 parsed = cached
             } else {
                 // JSONL writers append. Reuse only complete records from the same inode;
@@ -137,6 +188,7 @@ enum UsageReader {
                 guard snapshot.bytesRead + needed < 1024 * 1024 * 1024 else { snapshot.partial = true; continue }
                 do {
                     parsed = try readFile(file, provider: provider, base: base, modified: modified, size: size, identity: identity, weekStart: weekStart, now: now, formatter: formatter, fallback: fallbackFormatter)
+                    parsed.changed = state.changed
                     snapshot.bytesRead += needed
                 } catch {
                     snapshot.unreadableFiles += 1
@@ -151,9 +203,6 @@ enum UsageReader {
             next[key] = parsed
             merge(parsed, into: &snapshot, entries: &entries, weekStart: weekStart, now: now)
         }
-        cacheLock.withLock {
-            if !Task.isCancelled, generations[provider] == generation { cache[provider] = next }
-        }
         var daily: [Date: Int] = [:]
         for entry in entries.values {
             snapshot.week = snapshot.week + entry.tally
@@ -165,6 +214,12 @@ enum UsageReader {
         snapshot.daily = (0..<7).map { offset in
             let date = calendar.date(byAdding: .day, value: offset, to: weekStart)!
             return (date, daily[date] ?? 0)
+        }
+        cacheLock.withLock {
+            if !Task.isCancelled, generations[provider] == generation {
+                cache[provider] = WorkingSet(files: selected, weekStart: weekStart, zone: calendar.timeZone,
+                                             parsed: next, snapshot: snapshot)
+            }
         }
         return snapshot
     }
@@ -200,15 +255,18 @@ enum UsageReader {
                 guard !chunk.isEmpty else { throw CocoaError(.fileReadUnknown) }
                 remaining -= chunk.count
                 pending.append(chunk)
-                while let newline = pending.firstIndex(of: 10) {
-                    let consumed = pending.distance(from: pending.startIndex, to: newline) + 1
+                var start = pending.startIndex
+                while let newline = pending[start...].firstIndex(of: 10) {
+                    let consumed = pending.distance(from: start, to: newline) + 1
                     if !parsed.discardingOversizedLine, consumed <= 8 * 1024 * 1024 {
-                        parseLine(Data(pending[..<newline]), provider: provider, parsed: &parsed, weekStart: weekStart, now: now, formatter: formatter, fallback: fallback)
+                        parseLine(Data(pending[start..<newline]), provider: provider, parsed: &parsed, weekStart: weekStart, now: now, formatter: formatter, fallback: fallback)
                     } else { parsed.skippedOversizedLine = true }
                     parsed.discardingOversizedLine = false
                     parsed.offset += UInt64(consumed)
-                    pending.removeSubrange(...newline)
+                    start = pending.index(after: newline)
                 }
+                // Remove the consumed prefix once per chunk, not once per JSON line.
+                if start != pending.startIndex { pending.removeSubrange(..<start) }
                 if pending.count > 8 * 1024 * 1024 || parsed.discardingOversizedLine {
                     parsed.skippedOversizedLine = true
                     parsed.discardingOversizedLine = true

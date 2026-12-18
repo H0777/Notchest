@@ -18,7 +18,10 @@ struct CaptureLibraryView: View {
                 }
                 .controlSize(.small)
             }
-            if tools.savedCaptures.isEmpty {
+            if tools.loadingCaptures {
+                Text(app.text("جارٍ فهرسة اللقطات…", "Indexing captures…"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if tools.savedCaptures.isEmpty {
                 Text(app.text("ستظهر هنا اللقطات التي تأخذها من Notchest.", "Screenshots taken through Notchest appear here."))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
@@ -31,7 +34,7 @@ struct CaptureLibraryView: View {
                                 tools.loadCaptures()
                             }
                         } label: {
-                            CaptureThumbnail(url: capture.url)
+                            CaptureThumbnail(file: capture)
                         }
                         .buttonStyle(.plain)
                         .help(app.text("فتح اللقطة", "Open screenshot"))
@@ -62,11 +65,12 @@ struct CaptureLibraryView: View {
             }
         }
         .onAppear(perform: tools.loadCaptures)
+        .onDisappear(perform: tools.cancelCaptureIndex)
     }
 }
 
 private struct CaptureThumbnail: View {
-    let url: URL
+    let file: SavedCapture
     @State private var image: CGImage?
 
     var body: some View {
@@ -83,18 +87,11 @@ private struct CaptureThumbnail: View {
         .frame(maxWidth: .infinity)
         .frame(height: 84)
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .task(id: url) {
-            let path = url
-            let thumbnail = await Task.detached(priority: .utility) {
-                guard let source = CGImageSourceCreateWithURL(path as CFURL, nil) else { return nil as CGImage? }
-                let options: [CFString: Any] = [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 320
-                ]
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            }.value
-            if !Task.isCancelled { image = thumbnail }
+        .task(id: file) {
+            image = nil
+            let result = await CaptureThumbnails.shared.image(for: file)
+            if !Task.isCancelled { image = result }
         }
+        .onDisappear { image = nil }
     }
 }

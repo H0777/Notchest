@@ -11,6 +11,7 @@ for name in ['Package.swift', 'build.sh']:
     shutil.copy2(root / name, copy / name)
 source = copy / 'Sources' / 'Notchest'
 shutil.copy2(Path(__file__).with_name('DemoData.swift'), source / 'GalleryDemo.swift')
+shutil.copy2(Path(__file__).with_name('PreviewTests.swift'), copy / 'Tests/NotchestTests/PreviewTests.swift')
 p = source / 'NotchestApp.swift'
 s = p.read_text().replace('AppDelegate(model: AppModel())', 'AppDelegate(model: GalleryDemo.makeModel())')
 assert 'GalleryDemo.makeModel()' in s

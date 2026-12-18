@@ -68,16 +68,19 @@ struct UsageRefreshSchedule {
 final class DeveloperModel: ObservableObject {
     var onCommandFinished: ((Int32) -> Void)?
     var onUsageAlert: ((UsageLimitAlert) -> Void)?
-    @Published var section: DeveloperSection = .usage
+    private(set) var previousSection: DeveloperSection = .usage
+    @Published var section: DeveloperSection = .usage {
+        didSet { if oldValue != section { previousSection = oldValue } }
+    }
     @Published var provider: AIProvider = .codex
-    @Published var usage = UsageSnapshot()
+    @Published var usage = UsageSnapshot() { didSet { scheduleLimitExpiry() } }
     @Published private(set) var usageByProvider: [AIProvider: UsageSnapshot] = [:]
     @Published var usageAlertsEnabled: Bool {
         didSet { defaults.set(usageAlertsEnabled, forKey: "usageAlertsEnabled") }
     }
     private var alertPolicy = UsageAlertPolicy()
     @Published var refreshing = false
-    @Published var liveCodex: CodexLiveSnapshot?
+    @Published var liveCodex: CodexLiveSnapshot? { didSet { scheduleLimitExpiry() } }
     @Published var liveCodexLoading = false
     @Published private var liveError: ServiceText?
     var liveCodexError: String? { liveError?.resolved(arabicUI: arabicUI) }
@@ -86,18 +89,31 @@ final class DeveloperModel: ObservableObject {
     @Published var liveAutoRefreshEnabled: Bool {
         didSet {
             defaults.set(liveAutoRefreshEnabled, forKey: "aiLiveAutoRefresh")
+            configureRefreshTimer()
+            scheduleLimitExpiry()
             if liveAutoRefreshEnabled { refreshLiveCodex() } else { cancelLiveRefresh() }
         }
     }
     @Published var trackingEnabled: Bool {
         didSet {
             defaults.set(trackingEnabled, forKey: "aiTracking")
+            configureRefreshTimer()
             if trackingEnabled { refreshUsage() }
-            else { cancelUsageRefresh(); usage = UsageSnapshot(); usageByProvider = [:]; localStatus = [:] }
+            else {
+                cancelUsageRefresh()
+                usage = UsageSnapshot()
+                usageByProvider = [:]
+                localStatus = [:]
+                Task.detached(priority: .utility) { UsageReader.clearCache() }
+            }
         }
     }
-    @Published var workbenchInput = ""
-    @Published var workbenchOutput = ""
+    @Published var workbenchInput = "" { didSet { cancelTransform() } }
+    @Published var workbenchOutput = "" { didSet { cancelTransform() } }
+    @Published private(set) var transforming = false
+    private(set) var outputRevision = UUID()
+    private let transformer = TextTransformer()
+    private var transformTask: Task<Void, Never>?
     @Published var workbenchError = false
     @Published var command = ""
     @Published var commandOutput = ""
@@ -126,13 +142,16 @@ final class DeveloperModel: ObservableObject {
     var gitError: String? { gitFailure?.resolved(arabicUI: arabicUI) }
     private var repositoryTask: Task<Void, Never>?
     private var repositoryGeneration = UUID()
-    @Published var regexPattern = ""
+    @Published var regexPattern = "" { didSet { cancelTransform() } }
     @Published var snippets: [Snippet] = []
     /// Set from the app's language choice; developer-tool wording resolves through it.
     var arabicUI = true
     private var process: Process?
     private var outputPipe: Pipe?
     private var timer: Timer?
+    private var started = false
+    private var expiryTimer: Timer?
+    var hasRefreshTimer: Bool { timer != nil }
     private var usageTask: Task<Void, Never>?
     private var usageGeneration = UUID()
     private var liveTask: Task<Void, Never>?
@@ -151,7 +170,7 @@ final class DeveloperModel: ObservableObject {
         self.scanUsage = scanUsage
         self.fetchLive = fetchLive
         usageAlertsEnabled = defaults.bool(forKey: "usageAlertsEnabled")
-        trackingEnabled = defaults.object(forKey: "aiTracking") as? Bool ?? true
+        trackingEnabled = defaults.object(forKey: "aiTracking") == nil || defaults.bool(forKey: "aiTracking")
         liveAutoRefreshEnabled = defaults.bool(forKey: "aiLiveAutoRefresh")
         workingDirectory = defaults.string(forKey: "workingDirectory").map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
         snippets = defaults.data(forKey: "snippets").flatMap { try? JSONDecoder().decode([Snippet].self, from: $0) } ?? []
@@ -165,32 +184,64 @@ final class DeveloperModel: ObservableObject {
         return provider.defaultDirectory
     }
 
+    var usesAccountLimits: Bool { provider == .codex && liveAutoRefreshEnabled }
+
+    var lastUsageSuccess: Date? {
+        usesAccountLimits ? liveCodex?.fetchedAt : localStatus[provider]?.succeededAt
+    }
+
     func compactUsageWindow(at date: Date) -> UsageWindow? {
         guard provider == .codex else { return nil }
         let window: UsageWindow?
         if liveAutoRefreshEnabled {
-            guard liveCodexError == nil, let liveCodex, date.timeIntervalSince(liveCodex.fetchedAt) <= 120 else { return nil }
+            guard liveCodexError == nil, let liveCodex, date.timeIntervalSince(liveCodex.fetchedAt) < 120 else { return nil }
             window = liveCodex.primary
         } else {
-            guard trackingEnabled, !localReadFailed, !usage.partial, let observed = usage.observedAt, date.timeIntervalSince(observed) <= 120 else { return nil }
+            guard trackingEnabled, !localReadFailed, !usage.partial, let observed = usage.observedAt, date.timeIntervalSince(observed) < 120 else { return nil }
             window = usage.primary
         }
-        guard let window, (window.resetsAt ?? .distantFuture) > date else { return nil }
+        guard let window, (0...100).contains(window.usedPercent), (window.resetsAt ?? .distantFuture) > date else { return nil }
         return window
     }
 
-    func start() {
-        guard timer == nil else { return }
-        refreshAutomatically()
-        let timer = Timer(timeInterval: UsageRefreshSchedule.localInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.timer != nil else { return }
-                self.refreshAutomatically()
-            }
+    // Invalidate the compact percentage at the exact freshness boundary, even
+    // when the island's idle clock only wakes twice per minute.
+    private func scheduleLimitExpiry() {
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        guard started, provider == .codex else { return }
+        let observed = liveAutoRefreshEnabled ? liveCodex?.fetchedAt : usage.observedAt
+        let primary = liveAutoRefreshEnabled ? liveCodex?.primary : usage.primary
+        guard let observed, let primary else { return }
+        let expiry = min(observed.addingTimeInterval(120), primary.resetsAt ?? .distantFuture)
+        guard expiry > Date() else { return }
+        let timer = Timer(fire: expiry, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
-        timer.tolerance = 1
+        expiryTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func configureRefreshTimer() {
+        guard started else { return }
+        timer?.invalidate()
+        timer = nil
+        guard trackingEnabled || liveAutoRefreshEnabled else { return }
+        let interval = trackingEnabled ? UsageRefreshSchedule.localInterval : UsageRefreshSchedule.liveInterval
+        let fire = trackingEnabled || liveCodexLoading ? Date().addingTimeInterval(interval) : max(Date(), liveSchedule.nextAttempt)
+        let timer = Timer(fire: fire, interval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAutomatically() }
+        }
+        timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        refreshAutomatically()
+        configureRefreshTimer()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.timer != nil else { return }
@@ -206,6 +257,9 @@ final class DeveloperModel: ObservableObject {
     }
 
     func stop() {
+        started = false
+        expiryTimer?.invalidate()
+        expiryTimer = nil
         timer?.invalidate()
         timer = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
@@ -214,6 +268,7 @@ final class DeveloperModel: ObservableObject {
         cancelUsageRefresh()
         cancelLiveRefresh()
         cancelCommand()
+        cancelTransform()
         cancelRepositoryRead()
     }
 
@@ -226,6 +281,7 @@ final class DeveloperModel: ObservableObject {
         // A request begun before sleep may have a dead pipe or stale filesystem view.
         cancelUsageRefresh()
         cancelLiveRefresh()
+        scheduleLimitExpiry()
         refreshAutomatically()
     }
 
@@ -284,7 +340,7 @@ final class DeveloperModel: ObservableObject {
             self.usage = snapshot
             if self.usageAlertsEnabled, !self.liveAutoRefreshEnabled, provider == .codex,
                !self.localReadFailed, !snapshot.partial, let observed = snapshot.observedAt,
-               Date().timeIntervalSince(observed) <= 120 {
+               Date().timeIntervalSince(observed) < 120 {
                 self.alertPolicy.evaluate([snapshot.primary, snapshot.secondary].compactMap { $0 }).forEach { self.onUsageAlert?($0) }
             }
         }
@@ -309,6 +365,11 @@ final class DeveloperModel: ObservableObject {
             let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.liveGeneration == generation else { return }
             self.liveCodexLoading = false
+            defer {
+                if self.started && !self.trackingEnabled && self.liveAutoRefreshEnabled {
+                    self.timer?.fireDate = self.liveSchedule.nextAttempt
+                }
+            }
             switch result {
             case .success(let snapshot):
                 self.liveCodex = snapshot; self.liveError = nil
@@ -340,21 +401,60 @@ final class DeveloperModel: ObservableObject {
         refreshUsage()
     }
 
-    func transform(_ operation: String) {
-        workbenchError = false
-        do { workbenchOutput = try Self.transform(operation, text: workbenchInput, pattern: regexPattern, arabicUI: arabicUI) }
-        catch { workbenchError = true; workbenchOutput = error.localizedDescription }
+    // Serialize transforms so repeated requests cannot parse several large documents at once.
+    private actor TextTransformer {
+        func run(_ operation: String, input: String, pattern: String, arabic: Bool) throws -> String {
+            try Task.checkCancellation()
+            return try autoreleasepool {
+                try DeveloperModel.transform(operation, text: input, pattern: pattern, arabicUI: arabic)
+            }
+        }
     }
 
-    static func transform(_ operation: String, text: String, pattern: String = "", arabicUI: Bool = true) throws -> String {
+    func cancelTransform() {
+        guard let task = transformTask else { return }
+        task.cancel()
+        transformTask = nil
+        transforming = false
+    }
+
+    @discardableResult
+    func transform(_ operation: String) -> Task<Void, Never> {
+        cancelTransform()
+        let input = workbenchInput, pattern = regexPattern, arabic = arabicUI
+        transforming = true
+        let task = Task { [weak self, transformer] in
+            let result: String
+            let failed: Bool
+            do {
+                result = try await transformer.run(operation, input: input, pattern: pattern, arabic: arabic)
+                failed = false
+            } catch {
+                result = error.localizedDescription
+                failed = true
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.transformTask = nil
+            self.transforming = false
+            self.workbenchError = failed
+            self.outputRevision = UUID()
+            self.workbenchOutput = result
+        }
+        transformTask = task
+        return task
+    }
+
+    nonisolated static func transform(_ operation: String, text: String, pattern: String = "", arabicUI: Bool = true) throws -> String {
         func invalid(_ arabic: String, _ english: String) -> NSError { NSError(domain: "Notchest", code: 1, userInfo: [NSLocalizedDescriptionKey: ServiceText(arabic, english).resolved(arabicUI: arabicUI)]) }
         switch operation {
         case "JSON":
             let object = try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
+            try Task.checkCancellation()
             let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed])
             return String(decoding: data, as: UTF8.self)
         case "Minify":
             let object = try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
+            try Task.checkCancellation()
             return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .fragmentsAllowed]), as: UTF8.self)
         case "Base64 ↑": return Data(text.utf8).base64EncodedString()
         case "Base64 ↓":
@@ -375,8 +475,17 @@ final class DeveloperModel: ObservableObject {
         case "Regex":
             guard !pattern.isEmpty else { throw invalid("أدخل التعبير النمطي", "Enter a regular expression") }
             let expression = try NSRegularExpression(pattern: pattern)
-            let matches = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            return matches.compactMap { Range($0.range, in: text).map { String(text[$0]) } }.joined(separator: "\n") + "\n\n" + ServiceText("عدد المطابقات: \(matches.count)", "\(matches.count) matches").resolved(arabicUI: arabicUI)
+            let source = text as NSString
+            var count = 0, output = ""
+            expression.enumerateMatches(in: text, options: [.reportProgress], range: NSRange(location: 0, length: source.length)) { match, _, stop in
+                if Task.isCancelled { stop.pointee = true; return }
+                guard let match else { return }
+                if count > 0 { output += "\n" }
+                output += source.substring(with: match.range)
+                count += 1
+            }
+            try Task.checkCancellation()
+            return output + "\n\n" + ServiceText("عدد المطابقات: \(count)", "\(count) matches").resolved(arabicUI: arabicUI)
         case "Count": return ServiceText(
             "المحارف: \(text.count)\nالكلمات: \(text.split(whereSeparator: \.isWhitespace).count)\nبايتات UTF-8: \(text.utf8.count)\nالأسطر: \(text.components(separatedBy: .newlines).count)",
             "Characters: \(text.count)\nWords: \(text.split(whereSeparator: \.isWhitespace).count)\nUTF-8 bytes: \(text.utf8.count)\nLines: \(text.components(separatedBy: .newlines).count)"

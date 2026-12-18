@@ -24,7 +24,7 @@ jobs:
           name: notchest-feature-gallery
           path: site/assets/screenshots/*.jpg
           if-no-files-found: error
-      - name: Show the 0.8.0 gallery in the run summary
+      - name: Show the 0.9.0 gallery in the run summary
         env:
           GALLERY_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           GALLERY_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -45,11 +45,11 @@ jobs:
 
           {
             cat <<'MARKDOWN'
-          ## Notchest 0.8.0 gallery · معرض الصور
+          ## Notchest 0.9.0 gallery · معرض الصور
 
-          The refreshed glass interface brings key information into the overview. Opening and closing follow the notch’s current position if you reverse direction, and the app respects macOS Reduce Motion.
+          The first visible card now has a quick action. Adjacent tabs move in reading order and longer jumps fade.
 
-          تعرض الواجهة الزجاجية الجديدة المعلومات الأساسية في الشاشة الرئيسية. عند عكس اتجاه الفتح أو الإغلاق، تتابع الحركة من موضع النوتش الحالي، ويحترم التطبيق خيار تقليل الحركة في macOS.
+          للبطاقة الأولى إجراء سريع. تتحرّك التبويبات المتجاورة باتجاه القراءة، وتتلاشى الصفحات عند الانتقال البعيد.
 
           Select a screenshot to view it at full size. These app captures use demo data.
 
@@ -57,10 +57,10 @@ jobs:
 
           ### Glass overview · الشاشة الرئيسية الزجاجية
 
-          The new layout puts the date, time, and tool status at a glance. يعرض التصميم الجديد التاريخ والوقت وحالة الأدوات في مكان واحد.
+          Check the source and last successful reading, or start focus from your next task. راجع مصدر الاستهلاك ووقت آخر قراءة ناجحة أو ابدأ التركيز من المهمة التالية.
 
           MARKDOWN
-            preview overview.jpg 'Notchest 0.8.0 glass overview'
+            preview overview.jpg 'Notchest 0.9.0 glass overview'
 
             cat <<'MARKDOWN'
           ### Tasks · مخطّط المهام
@@ -68,6 +68,7 @@ jobs:
           Use Today to see what’s due and start focus from a task. Use Week to review upcoming due dates. تعرّف على المواعيد المستحقة وابدأ جلسة تركيز من قائمة اليوم، وراجع مواعيدك القادمة في قائمة الأسبوع.
 
           MARKDOWN
+            preview tasks-home.jpg 'Next task and Start focus'
             preview planner-today.jpg 'Tasks showing the Today list and focus controls'
             preview planner-week.jpg 'Tasks showing the Week list and upcoming due dates'
 
@@ -77,7 +78,9 @@ jobs:
           Tabs and content follow the right-to-left layout in Arabic. تتبع التبويبات والمحتوى اتجاه القراءة من اليمين إلى اليسار.
 
           MARKDOWN
-            preview arabic.jpg 'Notchest 0.8.0 overview in Arabic'
+            preview tasks-home-ar.jpg 'المهمة التالية وبدء التركيز'
+            preview ai-ar.jpg 'الأرقام اليومية والنشاط الأسبوعي'
+            preview arabic.jpg 'Notchest 0.9.0 overview in Arabic'
 
             printf '[Download the complete gallery · تنزيل المعرض الكامل](%s)\n' "$GALLERY_ARTIFACT_URL"
           } >> "$GITHUB_STEP_SUMMARY"
