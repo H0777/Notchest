@@ -52,7 +52,10 @@ struct CalendarItem: Identifiable {
 
 @MainActor
 final class NativeTools: ObservableObject {
-    @Published var section = "system"
+    private(set) var previousSection = "system"
+    @Published var section = "system" {
+        didSet { if oldValue != section { previousSection = oldValue } }
+    }
     @Published var volume: Double?
     @Published var micMuted: Bool?
     @Published var outputs: [AudioOutput] = []

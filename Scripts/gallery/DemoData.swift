@@ -27,7 +27,14 @@ import Foundation
         value.today = provider == .codex ? TokenTally(input: 142800, cached: 101200, output: 18400) : TokenTally(input: 48000, cached: 26000, output: 6500)
         value.week = TokenTally(input: 780000, cached: 524000, output: 96000)
         let day = Calendar.current.startOfDay(for: Date())
-        value.daily = (0..<7).map { (Calendar.current.date(byAdding: .day, value: $0 - 6, to: day)!, 120000) }
+        value.daily = [64_000, 112_000, 98_000, 154_000, 131_000, 155_800, 161_200].enumerated().map {
+            (Calendar.current.date(byAdding: .day, value: $0.offset - 6, to: day)!, $0.element)
+        }
+        if provider == .codex {
+            value.primary = UsageWindow(usedPercent: 28, minutes: 300, resetsAt: Date().addingTimeInterval(3600))
+            value.secondary = UsageWindow(usedPercent: 42, minutes: 10080, resetsAt: Date().addingTimeInterval(86400))
+            value.observedAt = Date()
+        }
         value.fileCount = 7; value.scannedAt = Date(); value.lastEventAt = Date().addingTimeInterval(-30)
         return value
     }
@@ -57,15 +64,7 @@ import Foundation
         dev.snippets = [Snippet(name: "Release build", text: "swift build -c release"), Snippet(name: "Run project checks", text: "./check.sh"), Snippet(name: "Quick local server", text: "python3 -m http.server 8080")]
         dev.command = "printf 'Build completed successfully\\nAll checks passed\\n'"
         dev.gitOutput = "## main\n M README.md\n M site/index.html\n\n3 files changed, 42 insertions(+), 8 deletions(-)\n\nRecent commits\n8d24f1a  Add feature documentation\n70bd820  Refine island appearance\n43c8fa2  Initial example project"
-        var usage = UsageSnapshot()
-        usage.today = TokenTally(input: 142_800, cached: 101_200, output: 18_400)
-        usage.week = TokenTally(input: 780_000, cached: 524_000, output: 96_000)
-        let day = Calendar.current.startOfDay(for: Date())
-        usage.daily = [64_000, 112_000, 98_000, 154_000, 131_000, 155_800, 161_200].enumerated().map { (Calendar.current.date(byAdding: .day, value: $0.offset - 6, to: day)!, $0.element) }
-        usage.primary = UsageWindow(usedPercent: 28, minutes: 300, resetsAt: Date().addingTimeInterval(3_600))
-        usage.secondary = UsageWindow(usedPercent: 42, minutes: 10_080, resetsAt: Date().addingTimeInterval(86_400 * 3))
-        usage.fileCount = 7; usage.eventCount = 28; usage.observedAt = Date(); usage.scannedAt = Date()
-        dev.usage = usage
+        dev.usage = usageFixture(.codex)
         app.tools.cpuPercent = 12; app.tools.memoryPercent = 38; app.tools.freeDiskGB = 128
         app.tools.volume = 0.6
         app.tools.calculatorInput = "(12 + 8) * 3"; app.tools.calculatorResult = "60"

@@ -68,7 +68,10 @@ struct UsageRefreshSchedule {
 final class DeveloperModel: ObservableObject {
     var onCommandFinished: ((Int32) -> Void)?
     var onUsageAlert: ((UsageLimitAlert) -> Void)?
-    @Published var section: DeveloperSection = .usage
+    private(set) var previousSection: DeveloperSection = .usage
+    @Published var section: DeveloperSection = .usage {
+        didSet { if oldValue != section { previousSection = oldValue } }
+    }
     @Published var provider: AIProvider = .codex
     @Published var usage = UsageSnapshot() { didSet { scheduleLimitExpiry() } }
     @Published private(set) var usageByProvider: [AIProvider: UsageSnapshot] = [:]
@@ -181,6 +184,12 @@ final class DeveloperModel: ObservableObject {
         return provider.defaultDirectory
     }
 
+    var usesAccountLimits: Bool { provider == .codex && liveAutoRefreshEnabled }
+
+    var lastUsageSuccess: Date? {
+        usesAccountLimits ? liveCodex?.fetchedAt : localStatus[provider]?.succeededAt
+    }
+
     func compactUsageWindow(at date: Date) -> UsageWindow? {
         guard provider == .codex else { return nil }
         let window: UsageWindow?
@@ -191,7 +200,7 @@ final class DeveloperModel: ObservableObject {
             guard trackingEnabled, !localReadFailed, !usage.partial, let observed = usage.observedAt, date.timeIntervalSince(observed) < 120 else { return nil }
             window = usage.primary
         }
-        guard let window, (window.resetsAt ?? .distantFuture) > date else { return nil }
+        guard let window, (0...100).contains(window.usedPercent), (window.resetsAt ?? .distantFuture) > date else { return nil }
         return window
     }
 

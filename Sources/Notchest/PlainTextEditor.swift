@@ -106,7 +106,7 @@ struct PlainTextEditor: NSViewRepresentable {
 // Keep TextKit layout bounded even for a single minified line. Page offsets
 // are UTF-8 bytes so moving to the end never walks the entire document.
 struct CodePage {
-    static let size = 8_192
+    static let size = 4_096
     let bounds: Range<String.Index>
     let number: Int
     let count: Int
@@ -131,6 +131,7 @@ struct CodePage {
 
 struct CodeEditor: View {
     @Binding var text: String
+    let isOutput: Bool
     let label: String
     let arabic: Bool
     let error: Bool
@@ -178,7 +179,9 @@ struct CodeEditor: View {
             }
             .task {
                 guard !editorReady else { return }
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                // Stagger the two TextKit views so the first layout of a long
+                // input line doesn't share a frame with the result editor.
+                try? await Task.sleep(nanoseconds: isOutput ? 64_000_000 : 16_000_000)
                 if !Task.isCancelled { editorReady = true }
             }
             if paged {

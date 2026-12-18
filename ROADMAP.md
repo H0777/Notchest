@@ -11,6 +11,8 @@ The [0.8.2 release](Releases/0.8.2.md) implements the recovery, clipboard, Git a
 
 The [0.8.3 candidate](Releases/0.8.3.md) moves file and code processing off the main actor, reduces idle updates and reuses scan results. See [measured results and outstanding checks](PERFORMANCE.md).
 
+The [0.9.0 candidate](Releases/0.9.0.md) implements the featured card, single window material, accessible chart labels and directional transitions. The 0.8.1 data round trip and local packages passed. An isolated panel completed 485 cycles in two hours. See the [validation matrix](Docs/VALIDATION.md) for the release decision and remaining hardware checks.
+
 ## Delivery order
 
 | Target | Work | Evidence required |

@@ -90,7 +90,7 @@
   {
     "id": "awake",
     "category": "everyday",
-    "image": "overview",
+    "image": "tasks-home",
     "title": "Stay in the zone",
     "title_ar": "ابقَ في جلسة العمل",
     "description": "Keep the Mac awake for a one-hour session, with an automatic stop.",
@@ -214,8 +214,8 @@
     "image": "ai",
     "title": "See your AI activity",
     "title_ar": "تابع استخدام الذكاء الاصطناعي",
-    "description": "Local Codex and Claude CLI usage: daily tokens, weekly activity, and cache reuse.",
-    "description_ar": "استخدام Codex وClaude المحلي: الرموز اليومية والنشاط الأسبوعي والكاش.",
+    "description": "See daily tokens and cache reuse. Use the arrow keys on the weekly chart to inspect each day.",
+    "description_ar": "تابع الرموز اليومية وإعادة استخدام الكاش. تنقّل بالأسهم بين أيام الرسم الأسبوعي لقراءة قيمة كل يوم.",
     "note": "All usage values in the gallery are illustrative, not account balances.",
     "note_ar": "أرقام الاستخدام في المعرض توضيحية ولا تمثل رصيد حساب."
   },
@@ -423,8 +423,8 @@
     "image": "settings",
     "title": "Make it yours",
     "title_ar": "اجعله على طريقتك",
-    "description": "Tune collapsed and expanded size, accent colors, motion, and the chosen display.",
-    "description_ar": "اضبط الحجم المصغر والمفتوح واللون والحركة والشاشة المختارة.",
+    "description": "Move a card to the top for a quick action. Customize dimensions, glass, accent colors, motion and display.",
+    "description_ar": "انقل بطاقة إلى الأعلى لإظهار إجراء سريع. اضبط الأبعاد والزجاج واللون والحركة والشاشة.",
     "note": "Reduce Motion and Reduce Transparency are respected.",
     "note_ar": "يحترم تقليل الحركة وتقليل الشفافية."
   },

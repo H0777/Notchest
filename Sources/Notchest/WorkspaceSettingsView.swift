@@ -38,6 +38,8 @@ struct WorkspaceSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(app.text("صفحتك الرئيسية", "Your overview"), systemImage: "square.grid.2x2").font(.system(size: 12, weight: .semibold))
+            Text(app.text("تظهر البطاقة الأولى بعرض الصفحة مع إجراء سريع.", "The first card spans the overview and includes a quick action."))
+                .font(.system(size: 11)).foregroundStyle(NotchestPalette.secondary)
             HStack {
                 ForEach(WorkspacePreset.allCases) { preset in
                     Button(preset.title(app.arabic)) { app.workspace.cards = preset.cards }

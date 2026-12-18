@@ -29,6 +29,11 @@ struct IslandView: View {
     private var navigationAnimation: Animation? {
         model.islandPreferences.motion.pageAnimation(enabled: motionAllowed)
     }
+    private var tabDirection: CGFloat {
+        guard !model.showingSetup, !model.paletteVisible else { return 0 }
+        return IslandMotion.direction(from: model.previousTab, to: model.tab,
+                                      in: NotchestTab.allCases.filter { $0 != .settings }, rtl: model.arabic)
+    }
     private var contentIdentity: String { model.showingSetup ? "setup" : model.paletteVisible ? "palette" : model.tab.rawValue }
 
     init(model: AppModel, onPointerMove: @escaping () -> Void, activate: @escaping () -> Void) {
@@ -108,7 +113,7 @@ struct IslandView: View {
                 content
                     .id(contentIdentity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .transition(model.islandPreferences.motion.pageTransition(enabled: motionAllowed))
+                    .transition(model.islandPreferences.motion.pageTransition(enabled: motionAllowed, direction: tabDirection))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .clipped()
@@ -239,7 +244,7 @@ struct IslandView: View {
     }
 
     private var home: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.now, format: .dateTime.weekday(.wide).day().month(.wide))
@@ -253,29 +258,37 @@ struct IslandView: View {
                     .foregroundStyle(notchestMuted)
                     .fixedSize()
             }.padding(.top, 3)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 10)], spacing: 10) {
-                ForEach(model.workspace.validated().cards) { card in homeCard(card) }
+            let cards = model.workspace.validated().cards
+            if let first = cards.first { homeCard(first, featured: true) }
+            let width = model.display.size(preferences: model.islandPreferences, expanded: true).width
+            let columns = min(max(1, cards.count - 1), width >= 1000 ? 4 : width >= 730 ? 3 : 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                ForEach(cards.dropFirst()) { card in homeCard(card, featured: false) }
             }
         }
     }
 
-    @ViewBuilder private func homeCard(_ card: HomeCard) -> some View {
+    @ViewBuilder private func homeCard(_ card: HomeCard, featured: Bool) -> some View {
         switch card {
+        case .usage where featured:
+            featuredUsage
+        case .planner where featured:
+            featuredPlanner
         case .usage:
             let remaining = developer.compactUsageWindow(at: Date()).map { "\(Int(100 - $0.usedPercent))%" }
             dashboardCard(icon: "chart.bar.xaxis", title: model.text("استهلاك الذكاء الاصطناعي", "AI usage"),
                           value: remaining.map { model.text("المتبقي في Codex · \($0)", "Codex · \($0) remaining") } ?? "Codex · Claude Code",
                           color: NotchestPalette.cyan) { model.tab = .developer; developer.section = .usage }
         case .activity:
-            dashboardCard(icon: "waveform.path", title: model.text("نشاط المشروع", "Project activity"),
+            dashboardCard(featured: featured, icon: "waveform.path", title: model.text("نشاط المشروع", "Project activity"),
                           value: project.runs.first?.name ?? developer.workingDirectory.lastPathComponent,
                           color: NotchestPalette.mint) { model.tab = .developer; developer.section = .activity }
-        case .code: dashboardCard(icon: "chevron.left.forwardslash.chevron.right", title: model.text("أدوات المطوّر", "Developer tools"), value: model.text("الطرفية وGit وأدوات الكود", "Terminal, Git & code tools"), color: NotchestPalette.violet) { model.tab = .developer; developer.section = .text }
-        case .focus: dashboardCard(icon: "timer", title: model.text("التركيز", "Focus"), value: model.clock.isRunning ? model.timeLabel : model.text("مؤقّت وساعة إيقاف", "Timer & stopwatch"), color: NotchestPalette.coral) { model.tab = .focus }
-        case .clipboard: dashboardCard(icon: "doc.on.clipboard", title: model.text("الحافظة", "Clipboard"), value: model.clipboardEnabled ? model.text("\(model.clips.count) عناصر هذا التشغيل", "\(model.clips.count) items this launch") : model.text("السجلّ متوقّف", "History is off"), color: NotchestPalette.mint) { model.tab = .clipboard }
-        case .shelf: dashboardCard(icon: "tray", title: model.text("رفّ الملفات", "File shelf"), value: model.text("\(model.shelf.count) عناصر محفوظة", "\(model.shelf.count) saved items"), color: NotchestPalette.amber) { model.tab = .shelf }
-        case .notes: dashboardCard(icon: "square.and.pencil", title: model.text("الملاحظات", "Notes"), value: model.note.isEmpty ? model.text("لا توجد ملاحظات", "No notes yet") : String(model.note.prefix(40)), color: NotchestPalette.rose) { model.tab = .notes }
-        case .awake: dashboardCard(icon: "cup.and.saucer", title: model.text("إبقاء الجهاز مستيقظًا", "Keep Mac awake"), value: model.awake ? model.text("مفعّل", "On") : model.text("تشغيل لمدة ساعة", "Enable for one hour"), color: NotchestPalette.rose) { model.toggleAwake() }
+        case .code: dashboardCard(featured: featured, icon: "chevron.left.forwardslash.chevron.right", title: model.text("أدوات المطوّر", "Developer tools"), value: model.text("الطرفية وGit وأدوات الكود", "Terminal, Git & code tools"), color: NotchestPalette.violet) { model.tab = .developer; developer.section = .text }
+        case .focus: dashboardCard(featured: featured, icon: "timer", title: model.text("التركيز", "Focus"), value: model.clock.isRunning ? model.timeLabel : model.text("مؤقّت وساعة إيقاف", "Timer & stopwatch"), color: NotchestPalette.coral) { model.tab = .focus }
+        case .clipboard: dashboardCard(featured: featured, icon: "doc.on.clipboard", title: model.text("الحافظة", "Clipboard"), value: model.clipboardEnabled ? model.text("\(model.clips.count) عناصر هذا التشغيل", "\(model.clips.count) items this launch") : model.text("السجلّ متوقّف", "History is off"), color: NotchestPalette.mint) { model.tab = .clipboard }
+        case .shelf: dashboardCard(featured: featured, icon: "tray", title: model.text("رفّ الملفات", "File shelf"), value: model.text("\(model.shelf.count) عناصر محفوظة", "\(model.shelf.count) saved items"), color: NotchestPalette.amber) { model.tab = .shelf }
+        case .notes: dashboardCard(featured: featured, icon: "square.and.pencil", title: model.text("الملاحظات", "Notes"), value: model.note.isEmpty ? model.text("لا توجد ملاحظات", "No notes yet") : String(model.note.prefix(40)), color: NotchestPalette.rose) { model.tab = .notes }
+        case .awake: dashboardCard(featured: featured, icon: "cup.and.saucer", title: model.text("إبقاء الجهاز مستيقظًا", "Keep Mac awake"), value: model.awake ? model.text("مفعّل", "On") : model.text("تشغيل لمدة ساعة", "Enable for one hour"), color: NotchestPalette.rose, actionTitle: model.awake ? model.text("إيقاف", "Turn off") : model.text("تشغيل", "Turn on")) { model.toggleAwake() }
         case .planner:
             let count = planner.visibleTasks(in: .today, at: model.now).count
             dashboardCard(icon: "checklist", title: model.text("مهام اليوم", "Today's tasks"),
@@ -283,22 +296,128 @@ struct IslandView: View {
         }
     }
 
-    private func dashboardCard(icon: String, title: String, value: String, color: Color, action: @escaping () -> Void) -> some View {
+    private var featuredUsage: some View {
+        let window = developer.compactUsageWindow(at: Date())
+        let source = developer.usesAccountLimits ? model.text("الحساب", "Account") : model.text("السجلّات المحلية", "Local logs")
+        let label = developer.provider.rawValue + " · " + source
+        let value: String
+        if let window {
+            let remaining = Int(100 - window.usedPercent)
+            value = model.text("المتبقي ‎\(remaining)%", "\(remaining)% remaining")
+        } else if !developer.usesAccountLimits && !developer.trackingEnabled {
+            value = model.text("القراءة متوقفة", "Tracking paused")
+        } else if developer.provider == .claude {
+            value = developer.localReadFailed || developer.usage.partial || developer.usage.fileCount == 0
+                ? model.text("القراءة غير مكتملة", "No complete reading")
+                : model.text("رموز اليوم ‎\(developer.usage.today.total.formatted())", "\(developer.usage.today.total.formatted()) tokens today")
+        } else {
+            value = model.text("لا توجد نسبة حديثة", "No recent limit")
+        }
+        let detail = developer.lastUsageSuccess.map { date in
+            let style = Date.FormatStyle(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+            let time = date.formatted(style.locale(Locale(identifier: model.arabic ? "ar" : "en")))
+            return model.text("آخر قراءة ناجحة \(time)", "Last successful read \(time)")
+        } ?? model.text("بانتظار أول قراءة كاملة", "No successful reading yet")
+        return featuredCard(icon: "chart.bar.xaxis", title: label, value: value, detail: detail,
+                            color: NotchestPalette.cyan, actionTitle: model.text("التفاصيل", "Details"),
+                            fraction: window.map { 1 - $0.usedPercent / 100 }) {
+            developer.section = .usage
+            model.select(.developer)
+        }
+    }
+
+    @ViewBuilder private var featuredPlanner: some View {
+        let title = model.text("المهمة التالية", "Up next")
+        if planner.storage.issue != nil {
+            featuredCard(icon: "exclamationmark.triangle", title: title, value: model.text("راجع بيانات المهام", "Review saved tasks"),
+                         color: NotchestPalette.amber, actionTitle: model.text("مراجعة", "Review")) { model.select(.planner) }
+        } else if let task = planner.nextOpenTask {
+            let date = task.dueDate.map { $0.formatted(.dateTime.weekday(.wide).month().day().locale(Locale(identifier: model.arabic ? "ar" : "en"))) }
+            featuredCard(icon: "checklist", title: title, value: task.title, detail: date ?? model.text("بلا موعد", "No due date"),
+                         color: NotchestPalette.mint, actionTitle: model.canStartTaskFocus
+                            ? model.text("ابدأ التركيز", "Start focus") : model.text("عرض المؤقّت", "View timer")) {
+                if model.canStartTaskFocus { model.startFocus(for: task) }
+                else {
+                    model.stopwatchMode = model.stopwatchStarted != nil
+                    model.select(.focus)
+                }
+            }
+        } else {
+            featuredCard(icon: "checklist", title: title, value: model.text("لا توجد مهام مفتوحة", "No open tasks"),
+                         color: NotchestPalette.mint, actionTitle: model.plannerDraft.editingID == nil
+                            ? model.text("أضف مهمة", "Add a task") : model.text("تابع التحرير", "Continue editing")) {
+                model.plannerScope = .inbox
+                model.select(.planner)
+            }
+        }
+    }
+
+    private func featuredCard(icon: String, title: String, value: String, detail: String? = nil, color: Color,
+                              actionTitle: String, fraction: Double? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(color)
-                    .frame(width: 37, height: 37)
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().fill(color.opacity(0.10))
+                    Circle().strokeBorder(color.opacity(0.20), lineWidth: 3)
+                    if let fraction {
+                        Circle().inset(by: 1.5).trim(from: 0, to: fraction)
+                            .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    Image(systemName: icon).font(.system(size: 21, weight: .medium)).foregroundStyle(color)
+                }.frame(width: 56, height: 56).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+                    Text(value).font(.system(size: 21, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                        .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
+                    if let detail {
+                        Text(detail).font(.system(size: 11)).foregroundStyle(notchestMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Text(actionTitle)
+                    Image(systemName: "arrow.forward").accessibilityHidden(true)
+                }
+                .font(.system(size: 12, weight: .semibold)).fixedSize()
+                .foregroundStyle(NotchestPalette.ink).padding(.vertical, 9).padding(.horizontal, 14)
+                .background(color, in: Capsule())
+            }
+            .padding(.horizontal, 19).padding(.vertical, 14).frame(minHeight: 99)
+            .background(LinearGradient(colors: [color.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .notchestPanel(cornerRadius: 20, tint: color).notchestHover(radius: 20)
+            .contentShape(RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(NotchestPressStyle()).help(value)
+    }
+
+    @ViewBuilder private func dashboardCard(featured: Bool = false, icon: String, title: String, value: String, color: Color,
+                                            actionTitle: String? = nil, action: @escaping () -> Void) -> some View {
+        if featured {
+            featuredCard(icon: icon, title: title, value: value, color: color,
+                         actionTitle: actionTitle ?? model.text("فتح", "Open"), action: action)
+        } else {
+            smallCard(icon: icon, title: title, value: value, color: color, action: action)
+        }
+    }
+
+    private func smallCard(icon: String, title: String, value: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(color)
+                    .frame(width: 33, height: 33)
                     .background { NotchestPalette.iconSurface(color) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                         .lineLimit(1).minimumScaleFactor(0.85)
-                    Text(value).font(.system(size: 11)).foregroundStyle(notchestMuted).lineLimit(1)
+                    Text(value).font(.system(size: 11)).foregroundStyle(notchestMuted).lineLimit(2)
+                        .minimumScaleFactor(0.9).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.53))
                     .accessibilityHidden(true)
-            }.padding(.horizontal, 13).frame(height: 69).notchestPanel(cornerRadius: 15).notchestHover(radius: 15)
-        }.buttonStyle(NotchestPressStyle())
+            }.padding(.horizontal, 11).frame(height: 69).notchestPanel(cornerRadius: 15).notchestHover(radius: 15)
+        }.buttonStyle(NotchestPressStyle()).help(title + " · " + value)
     }
 
     private var focus: some View {

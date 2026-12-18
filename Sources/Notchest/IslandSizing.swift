@@ -6,13 +6,13 @@ enum IslandMotion: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var openDuration: TimeInterval {
-        switch self { case .gentle: return 0.55; case .balanced: return 0.42; case .quick: return 0.28 }
+        switch self { case .gentle: return 0.55; case .balanced: return 0.36; case .quick: return 0.28 }
     }
     var closeDuration: TimeInterval {
-        switch self { case .gentle: return 0.42; case .balanced: return 0.32; case .quick: return 0.22 }
+        switch self { case .gentle: return 0.42; case .balanced: return 0.26; case .quick: return 0.22 }
     }
     var navigationDuration: TimeInterval {
-        switch self { case .gentle: return 0.34; case .balanced: return 0.25; case .quick: return 0.17 }
+        switch self { case .gentle: return 0.34; case .balanced: return 0.19; case .quick: return 0.17 }
     }
     func title(arabic: Bool) -> String {
         switch self {

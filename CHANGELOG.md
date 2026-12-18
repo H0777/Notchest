@@ -3,6 +3,14 @@
 All notable changes to Notchest are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0] — Unreleased
+
+- Feature the first visible card and offer one action for usage, tasks or a favorite tool.
+- Keep stale limits off the overview and preserve running or paused sessions.
+- Simplify glass controls, improve contrast and expose weekly activity to keyboard and accessibility navigation.
+- Shorten Balanced timing and mirror adjacent transitions for Arabic. Long jumps fade.
+- Limit TextKit work during large code edits and verify the 0.8.1 backup round trip.
+
 ## [0.8.3] — Unreleased
 
 - Reduce idle wakeups, suspend hidden media polling and reuse unchanged AI scan totals.

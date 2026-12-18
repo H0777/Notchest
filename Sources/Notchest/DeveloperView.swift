@@ -36,6 +36,8 @@ struct NotchestSectionButton: View {
 struct DeveloperView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var dev: DeveloperModel
+    @FocusState private var focusedDay: Date?
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(app: AppModel) { self.app = app; self.dev = app.developer }
@@ -57,7 +59,8 @@ struct DeveloperView: View {
                 sectionContent
                     .id(dev.section)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled))
+                    .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled,
+                        direction: IslandMotion.direction(from: dev.previousSection, to: dev.section, in: DeveloperSection.allCases, rtl: app.arabic)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .clipped()
@@ -219,11 +222,19 @@ struct DeveloperView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 8) {
-                Text(app.text("النشاط الأسبوعي", "Weekly activity"))
-                    .font(.system(size: 12, weight: .semibold))
+                if let day = dev.usage.daily.first(where: { $0.date == focusedDay }) {
+                    Text(day.date.formatted(.dateTime.month().day().locale(locale)) + " · " + day.tokens.formatted())
+                        .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityHidden(true)
+                } else {
+                    Text(app.text("النشاط الأسبوعي", "Weekly activity"))
+                        .font(.system(size: 12, weight: .semibold))
+                }
                 let peak = max(1, dev.usage.daily.map(\.tokens).max() ?? 1)
                 HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(Array(dev.usage.daily.enumerated()), id: \.offset) { _, item in
+                    ForEach(dev.usage.daily, id: \.date) { item in
+                        let date = item.date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(locale))
+                        let tokens = app.text("\(item.tokens.formatted()) رمز", "\(item.tokens.formatted()) tokens")
                         VStack(spacing: 4) {
                             Capsule()
                                 .fill(notchestAccent.opacity(Calendar.current.isDateInToday(item.date) ? 0.95 : 0.45))
@@ -232,7 +243,19 @@ struct DeveloperView: View {
                                 .font(.system(size: 9))
                                 .foregroundStyle(NotchestPalette.secondary)
                         }.frame(maxWidth: .infinity)
-                            .help(app.text("\(item.tokens.formatted()) رمز", "\(item.tokens.formatted()) tokens"))
+                            .contentShape(Rectangle())
+                            .focusable()
+                            .focused($focusedDay, equals: item.date)
+                            .onMoveCommand { move in
+                                guard move == .left || move == .right,
+                                      let index = dev.usage.daily.firstIndex(where: { $0.date == item.date }) else { return }
+                                let next = index + ((move == .right) != app.arabic ? 1 : -1)
+                                if dev.usage.daily.indices.contains(next) { focusedDay = dev.usage.daily[next].date }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(date))
+                            .accessibilityValue(Text(tokens))
+                            .help(date + " · " + tokens)
                     }
                 }.frame(height: 55, alignment: .bottom)
             }.frame(width: 179)
@@ -353,7 +376,7 @@ struct DeveloperView: View {
             }.environment(\.layoutDirection, .leftToRight)
             HStack(spacing: 10) {
                 codeEditor(text: $dev.workbenchInput, label: app.text("النص / الكود", "Input / code"))
-                codeEditor(text: $dev.workbenchOutput, label: app.text("النتيجة", "Result"), error: dev.workbenchError)
+                codeEditor(text: $dev.workbenchOutput, isOutput: true, label: app.text("النتيجة", "Result"), error: dev.workbenchError)
                     .id(dev.outputRevision)
             }
             HStack(spacing: 9) {
@@ -474,8 +497,8 @@ struct DeveloperView: View {
         }
     }
 
-    private func codeEditor(text: Binding<String>, label: String, error: Bool = false) -> some View {
-        CodeEditor(text: text, label: label, arabic: app.arabic, error: error) {
+    private func codeEditor(text: Binding<String>, isOutput: Bool = false, label: String, error: Bool = false) -> some View {
+        CodeEditor(text: text, isOutput: isOutput, label: label, arabic: app.arabic, error: error) {
             app.copy(Clip(text: text.wrappedValue, source: "Notchest"))
         }
     }

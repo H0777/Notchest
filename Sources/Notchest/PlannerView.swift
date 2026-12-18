@@ -31,10 +31,7 @@ struct PlannerView: View {
         app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).count > PlannerModel.titleLimit
     }
     private var canSave: Bool { !tooLong && !app.plannerDraft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictation.isListening }
-    private var canStartFocus: Bool {
-        !app.clock.isRunning && app.stopwatchStarted == nil &&
-            (app.clock.pausedRemaining <= 0 || app.clock.pausedRemaining >= app.clock.duration)
-    }
+    private var canStartFocus: Bool { app.canStartTaskFocus }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -66,7 +63,8 @@ struct PlannerView: View {
                     .padding(.bottom, 1)
                 }
                 .id(scope)
-                .transition(app.islandPreferences.motion.pageTransition(enabled: animate))
+                .transition(app.islandPreferences.motion.pageTransition(enabled: animate,
+                    direction: IslandMotion.direction(from: app.previousScope, to: scope, in: PlannerScope.allCases, rtl: app.arabic)))
             }
             .clipped()
         }

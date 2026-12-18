@@ -112,13 +112,19 @@ final class AppModel: ObservableObject {
     @Published var paletteVisible = false
     @Published var paletteQuery = ""
     @Published var plannerDraft = PlannerDraft()
-    @Published var plannerScope: PlannerScope = .today
+    private(set) var previousScope: PlannerScope = .today
+    @Published var plannerScope: PlannerScope = .today {
+        didSet { if oldValue != plannerScope { previousScope = oldValue } }
+    }
     @Published var plannerDictationActive = false
     @Published var bookmarkDraft = ProjectBookmarkDraft()
     @Published var stopwatchMode = false
     @Published var stopwatchStarted: Date? { didSet { scheduleClock() } }
     @Published var stopwatchElapsed: TimeInterval = 0
-    @Published var tab: NotchestTab = .home
+    private(set) var previousTab: NotchestTab = .home
+    @Published var tab: NotchestTab = .home {
+        didSet { if oldValue != tab { previousTab = oldValue } }
+    }
     @Published var now = Date()
     @Published var clock: FocusClock { didSet { scheduleClock() } }
     @Published var clips: [Clip] = []
@@ -290,8 +296,13 @@ final class AppModel: ObservableObject {
         saveClock()
     }
 
+    var canStartTaskFocus: Bool {
+        !clock.isRunning && stopwatchStarted == nil &&
+            (clock.pausedRemaining <= 0 || clock.pausedRemaining >= clock.duration)
+    }
+
     func startFocus(for task: PlannerTask) {
-        if clock.isRunning || (clock.pausedRemaining > 0 && clock.pausedRemaining < clock.duration) || stopwatchStarted != nil {
+        guard canStartTaskFocus else {
             showToast(text("أنهِ الجلسة الحالية قبل بدء جلسة أخرى.", "Finish your current session before starting another."))
             return
         }

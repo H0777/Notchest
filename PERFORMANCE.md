@@ -12,6 +12,32 @@ open dist/Notchest.app
 The script samples `ps` once per second and reports average CPU and peak RSS
 of the running app.
 
+## 0.9.0 · Release candidate
+
+On the same Apple M4 and macOS 27.3, the 0.8.3 snapshot and 0.9.0 candidate
+ran concurrently with three isolated arm64 processes each. The sampler
+used the same 2,200-file synthetic fixture, a 10-second warmup, then three
+300-second windows per mode. Each cell reports the median and range.
+
+| Mode | Build | CPU % (one core) | Peak RSS MiB | Interrupt wakeups per 300 s |
+| --- | --- | --- | --- | --- |
+| Collapsed | 0.8.3 | 0.005 (0.004–0.007) | 50.89 (50.84–62.44) | 15 (15–18) |
+| Collapsed | 0.9.0 | 0.005 (0.005–0.007) | 54.33 (54.23–65.19) | 15 (15–18) |
+| Home pinned open | 0.8.3 | 0.039 (0.039–0.046) | 63.23 (63.08–78.17) | 302 (301–304) |
+| Home pinned open | 0.9.0 | 0.039 (0.037–0.044) | 64.47 (64.16–78.52) | 305 (304–305) |
+| Collapsed, local tracking | 0.8.3 | 0.603 (0.584–0.606) | 60.09 (60.08–73.72) | 121 (117–122) |
+| Collapsed, local tracking | 0.9.0 | 0.579 (0.577–0.612) | 61.05 (60.95–70.77) | 121 (121–124) |
+
+The median sampled memory peaks increased by 0.96–3.44 MiB. Earlier sequential
+runs with the same window lengths recorded 0.582% and 0.623% CPU for local
+tracking, respectively. The direction reversed in the concurrent comparison.
+The observed CPU ranges overlap in both runs. There is insufficient evidence
+of a consistent tracking speedup or slowdown. These are short offscreen
+measurements during a separate panel test. They do not predict battery life.
+
+Run the default sampler in each checkout. See the [validation matrix](Docs/VALIDATION.md)
+for resize timing, editor latency, and extended session coverage.
+
 ## 0.8.3 · Local performance comparison
 
 Apple M4, macOS 27.3. Each version ran three isolated release processes

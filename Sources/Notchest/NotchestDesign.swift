@@ -11,15 +11,29 @@ extension EnvironmentValues {
     }
 }
 
+// Physical coordinates keep the RTL reversal explicit and independent of layout mirroring.
+private struct PageShift: GeometryEffect {
+    var animatableData: CGFloat
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: animatableData, y: 0))
+    }
+}
+
 extension IslandMotion {
+    static func direction<T: Equatable>(from start: T, to end: T, in order: [T], rtl: Bool) -> CGFloat {
+        guard let a = order.firstIndex(of: start), let b = order.firstIndex(of: end),
+              abs(a - b) == 1 else { return 0 }
+        return CGFloat(b - a) * (rtl ? -1 : 1)
+    }
+
     func pageAnimation(enabled: Bool) -> Animation? {
         enabled ? .timingCurve(0.22, 0.68, 0.26, 1, duration: navigationDuration) : nil
     }
 
     func pageTransition(enabled: Bool, direction: CGFloat = 0) -> AnyTransition {
         guard enabled else { return .identity }
-        let travel: CGFloat = 10
-        let entry = AnyTransition.opacity.combined(with: .offset(x: direction * travel, y: direction == 0 ? 5 : 0))
+        let entry = direction == 0 ? AnyTransition.opacity : AnyTransition.opacity.combined(with:
+            .modifier(active: PageShift(animatableData: direction * 10), identity: PageShift(animatableData: 0)))
         // Remove the previous page immediately so only one native editor or terminal owns input.
         return .asymmetric(insertion: entry, removal: .identity)
     }
@@ -247,8 +261,12 @@ struct NotchestIslandSurface: View {
             if reduceTransparency || contrast == .increased {
                 NotchestPalette.ink
             } else {
+                // Protect unboxed labels against white windows at maximum transparency.
                 NotchestPalette.ink.opacity(opacity * (0.8 + 0.2 * expansion))
-                LinearGradient(colors: [NotchestPalette.ink.opacity(0.53 - 0.18 * expansion), .clear],
+                LinearGradient(colors: [NotchestPalette.ink.opacity(0.46), NotchestPalette.ink.opacity(0.55),
+                                        NotchestPalette.ink.opacity(0.37), NotchestPalette.ink.opacity(0.60)],
+                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [NotchestPalette.ink.opacity(0.53 - 0.18 * expansion), NotchestPalette.ink.opacity(0.10)],
                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.72))
                 LinearGradient(colors: [NotchestPalette.cyan.opacity(0.08), .clear, NotchestPalette.violet.opacity(0.09)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -266,7 +284,7 @@ private struct NotchestInsetSurface: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let outline = tint ?? .white
         shape
-            .fill(reduceTransparency || contrast == .increased ? Color(white: 0.13) : NotchestPalette.ink.opacity(0.41))
+            .fill(reduceTransparency || contrast == .increased ? Color(white: 0.13) : NotchestPalette.ink.opacity(0.47))
             .overlay {
                 shape.fill(outline.opacity(tint == nil ? 0.024 : 0.065))
             }
@@ -281,8 +299,6 @@ private struct NotchestGlassControl: ViewModifier {
     var radius: CGFloat
     var tint: Color?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.notchestMotionEnabled) private var motionEnabled
     @Environment(\.colorSchemeContrast) private var contrast
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -291,12 +307,9 @@ private struct NotchestGlassControl: ViewModifier {
         if reduceTransparency || contrast == .increased {
             content.background(selected ? color.opacity(0.25) : Color(white: 0.15), in: shape)
                 .overlay(shape.strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0.16), lineWidth: 0.8))
-        } else if #available(macOS 26, *) {
-            content.glassEffect(.regular.tint(selected ? color.opacity(0.16) : nil).interactive(!reduceMotion && motionEnabled), in: shape)
         } else {
-            content.background(.ultraThinMaterial, in: shape)
-                .background(selected ? color.opacity(0.23) : .clear, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.7))
+            content.background(selected ? color.opacity(0.18) : .white.opacity(0.055), in: shape)
+                .overlay(shape.strokeBorder((selected ? color : .white).opacity(selected ? 0.34 : 0.14), lineWidth: 0.7))
         }
     }
 }

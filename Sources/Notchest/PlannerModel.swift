@@ -88,6 +88,14 @@ final class PlannerModel: ObservableObject {
         }
     }
 
+    // Scheduled work has priority. Keep inbox order when nothing has a date.
+    var nextOpenTask: PlannerTask? {
+        guard storage.issue == nil else { return nil }
+        return tasks.lazy.filter { $0.completedAt == nil }.min {
+            ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture)
+        }
+    }
+
     private var openScheduledTasks: [PlannerTask] {
         tasks.compactMap { task -> (PlannerTask, Date)? in
             guard task.completedAt == nil, let due = task.dueDate else { return nil }

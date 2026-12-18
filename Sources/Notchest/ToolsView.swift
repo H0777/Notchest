@@ -12,12 +12,14 @@ struct ToolsView: View {
         app.expanded && (tools.section == "system" || tools.section == "media")
     }
 
+    private static let sections = ["system", "media", "files", "captures", "daily", "bookmarks", "weather", "translate", "stocks"]
+
     var body: some View {
         VStack(spacing: 11) {
             HStack(spacing: 7) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(["system", "media", "files", "captures", "daily", "bookmarks", "weather", "translate", "stocks"], id: \.self) { section in
+                        ForEach(Self.sections, id: \.self) { section in
                             NotchestSectionButton(title(section), selected: tools.section == section) {
                                 tools.section = section
                             }
@@ -31,7 +33,8 @@ struct ToolsView: View {
                     ZStack(alignment: .top) {
                         sectionContent
                             .id(tools.section)
-                            .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled))
+                            .transition(app.islandPreferences.motion.pageTransition(enabled: motionEnabled,
+                                direction: IslandMotion.direction(from: tools.previousSection, to: tools.section, in: Self.sections, rtl: app.arabic)))
                     }
                     .frame(maxWidth: .infinity, alignment: .top)
                     .clipped()
